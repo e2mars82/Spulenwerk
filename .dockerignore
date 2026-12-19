@@ -1,0 +1,6 @@
+*
+!*.py
+!requirements.txt
+!static/
+!static/**
+!Spulenwerk-NFC-1.1.0.apk

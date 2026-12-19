@@ -1,0 +1,85 @@
+# Versionsverlauf von Spulenwerk
+
+## 1.8.1
+
+- Die Webansicht zeigt Gewichte einschließlich Nettogesamtbestand und Live-Wägungen in ganzen Gramm. Die Summe wird erst nach dem Addieren gerundet.
+- Unveränderte Gewichtsfelder behalten beim Speichern die ursprüngliche Milligrammgenauigkeit. Preise und Filamentdurchmesser behalten ihre Nachkommastellen.
+
+## 1.8.0
+
+- Mehrfachauswahl im Papierkorb mit gemeinsamer Wiederherstellung und endgültigem Löschen. Die Bestätigung nennt Spulen mit bereits belegter Tag-ID.
+- Automatischer Abruf bei abweichendem Waagenbestand über den vorhandenen Steuerkanal.
+- Unabhängige Wiegungen bei parallelen Änderungen übernehmen und erneute Übertragungen nach verlorener Bestätigung erkennen.
+
+## 1.7.0
+
+- Mehrere Spulen einzeln oder über alle aktuellen Treffer auswählen, gemeinsam archivieren, aktivieren oder in den Papierkorb verschieben.
+- Herstellerfilter und alphabetische Sortierung in beide Richtungen.
+- Gemeinsame Versionsprüfung und Speicherung der Auswahl in einer Datenbanktransaktion.
+
+## 1.6.0
+
+- Fotos pro Spule mit Kamera, Bildauswahl, Galerie und Vorschau im Bestand sowie nach dem NFC-Scan.
+- Fotos und Vorschaubilder in der SQLite-Sicherung, automatische Entfernung beim endgültigen Löschen.
+- Signierte Android-App 1.1.0 im angemeldeten Bereich unter Daten. Drei-Punkte-Menü, Kamera und Galerie in der App.
+
+## 1.5.0
+
+- Papierkorb für aktive und archivierte Spulen, sofortige Freigabe der NFC-Kennung und Wiederherstellung mit oder ohne Tag.
+- Einzelnes oder gemeinsames endgültiges Löschen mit Bestätigung und Prüfung auf zwischenzeitliche Änderungen. Gelöschte Rollennummern werden nicht erneut vergeben.
+- Android-Begleitapp 1.0.0 mit nativem NFC-Leser und eingebetteter Weboberfläche.
+
+## 1.4.0
+
+- NDEF-Links öffnen vorhandene Rollen oder die Neuanlage mit Kennung, auch nach einer Anmeldung.
+- Direkter Web-NFC-Scan und Schreiben auf leere NDEF-Tags für unterstützte Android-Browser.
+- Handy-Link auf vorhandenen Tags über Waage 6.5 schreiben. Die Umstellung ist separat zu bestätigen.
+- Optionale Windows-Startdateien für Heimnetz und HTTPS. Der bisherige lokale Start bleibt erhalten.
+
+## 1.3.1
+
+- „Bearbeiten“ öffnet den Rolleneditor direkt auf jeder Rollenkarte im Bestand und im Archiv.
+
+## 1.3.0
+
+- Fixierte Navigation auf allen Seiten. Im Bestand bleiben Überschrift, Kennzahlen, Suche, Filter und Sortierung sichtbar.
+- Hersteller und Materialien aus allen gespeicherten Produkten und übernommenen Waagenlisten stehen bei der Rollenpflege zur Auswahl.
+- Spulentypen zentral mit Leergewicht verwalten und an alle gekoppelten Waagen verteilen. Migration 7 übernimmt vorhandene Typen.
+
+## 1.2.2
+
+- Die WebUI prüft alle drei Sekunden den Datenstand und übernimmt Änderungen an Rollen, Historie, Prüffällen und gespeicherten Druckerdaten.
+- Filter, offene Eingaben und die ausgewählte Waage bleiben erhalten. Datenbankmigration 6 ergänzt die Änderungserkennung.
+
+## 1.2.1
+
+- Abschnitt „Manuelle Buchungen“ mit manueller Wiegung und Drucksimulation aus der Geräteansicht entfernt. Die Rollenverwaltung und bisherige Buchungen bleiben erhalten.
+
+## 1.2.0
+
+- Waagen ab Firmware 6.3 einzeln auswählen, benennen und über ihre bestehende TLS-PSK-Kopplung steuern.
+- Live-Anzeige für Brutto, Netto, NFC, Akkustand, Firmware und Uhrzeit. Getrennte Aufträge für Tara, Messung, Rollenbestand und NFC-Schreibzugriff.
+- Spulentyp, Anzeige, LED, Kalibrierfaktor und sofortigen Bestandsabgleich vom Server aus steuern.
+- Die gekoppelte Waage erhält die UTC-Systemzeit des Servers. Die lokale Anzeige rechnet in MEZ oder MESZ um.
+- Datenbankmigration 5 ergänzt die Anzeigenamen. Bestehende Geräteschlüssel bleiben erhalten.
+
+## 1.1.1
+
+- Eine Waage ab Firmware 6.2 kann ihren eigenen Zugang über den TLS-Geräteport widerrufen. Rollen und Buchungen bleiben erhalten.
+- Der Integrationstest prüft die Ablehnung fremder Zielpfade, den Rollenerhalt und die Sperre des alten Schlüssels.
+
+## 1.1.0
+
+Erste explizit nummerierte Serverversion. Die Versionsnummer der ESP32-Firmware wird unabhängig davon geführt.
+
+- Windows-Start mit eigener Python-Umgebung, Browserstart und optionalem Selbsttest.
+- Vorhandenes Pairing für Waagen mit Firmware 6.1 um die Auswahl des Vorrangs beim Erstimport ergänzt.
+- Vorschau der synchronisierbaren NFC-Rollen, Gewichte, Auswahllisten, Datenmenge und Fehlerstatus.
+- Vorheriges Gewicht nach Buchungen auf dem Server aktualisiert. Der Import setzt die unbekannte Originalfüllmenge nicht mehr auf das Restgewicht.
+- SQLite-Migration 4 für den Waagenstatus, den Erstimport und die Gewichtshistorie.
+
+## Früherer Stand ohne Versionsnummer
+
+- Rollenverwaltung, Historie, lokale Anmeldung, CSV-Export und Sicherung.
+- Assistent für Bambu-Lab-Drucker, MQTT-Statusabfrage und manuelle Verbrauchsbuchung.
+- ESP32-Pairing mit Fingerabdruck, PIN, individuellem Geräteschlüssel und bidirektionalem Bestandsabgleich.

@@ -1,0 +1,19 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="de.spulenwerk.nfc" android:versionCode="2" android:versionName="1.1.0">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.NFC"/>
+    <uses-feature android:name="android.hardware.nfc" android:required="true"/>
+    <application android:label="Spulenwerk NFC" android:allowBackup="false"
+        android:icon="@drawable/spool" android:theme="@android:style/Theme.Material.NoActionBar"
+        android:networkSecurityConfig="@xml/network">
+        <provider android:name=".PhotoProvider" android:authorities="de.spulenwerk.nfc.camera"
+            android:exported="false" android:grantUriPermissions="true"/>
+        <activity android:name=".MainActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

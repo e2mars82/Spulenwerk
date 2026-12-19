@@ -1,0 +1,17 @@
+services:
+  filament:
+    build: .
+    network_mode: host
+    environment:
+      SCALES: "1"
+      UVICORN_PORT: "${PORT:-8080}"
+    volumes:
+      - bestand:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ['UVICORN_PORT']+'/health',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  bestand:

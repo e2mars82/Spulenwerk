@@ -1,0 +1,90 @@
+function scalePanel(panel){
+  panel.innerHTML=`<small>ESP32 · LOKALES NETZ</small>
+    <div class="row"><h2>Filamentwaagen</h2><button class="primary" id="startPair">Pairing starten</button></div>
+    <div id="remoteScale" hidden></div>
+    <p>Auf der Waage unter Einstellungen → Filamentverwaltung ebenfalls das Pairing starten.
+    Neue NFC-Rollen werden übernommen. Nach der Kopplung werden Änderungen in beide Richtungen übertragen.</p>
+    <p id="capacity"></p><button id="previewScale">Daten für die Waage ansehen</button>
+    <p role="status" id="pairInfo"></p><div id="nearby"></div><div id="linked"></div>`
+  const info=panel.querySelector('#pairInfo'), start=panel.querySelector('#startPair')
+  const near=panel.querySelector('#nearby'), linked=panel.querySelector('#linked')
+  const updateScales=scaleController(panel.querySelector('#remoteScale'))
+  panel.querySelector('#previewScale').onclick=async()=>{
+    const data=await api('scales/inventory')
+    show('Waagenbestand',`<p>Aktive Rollen mit NFC-Kennung und bekanntem Nettogewicht. Angezeigt wird der nächste Serverstand, keine Live-Messung.</p>
+      ${data.rolls.map(r=>`<article><small>${esc(r.id)}</small><h3>${esc(r.maker)} · ${esc(r.material)}</h3>
+      <p><span style="display:inline-block;background:${r.color};width:18px;height:12px"></span> ${esc(r.color)} · ${esc(r.spoolType)} · leer ${formatGrams(r.spoolWeight)}</p>
+      <strong>${formatGrams(r.weight)} netto</strong> · vorher ${formatGrams(r.previous)}</article>`).join('')||'<p>Keine passenden Rollen vorhanden.</p>'}
+      <h3>Spulenarten</h3><p>${data.spools.map(s=>esc(s.name)+' · '+formatGrams(s.weight)).join(' / ')}</p>
+      <h3>Hersteller</h3><p>${esc(data.makers.join(', '))}</p>
+      <h3>Materialien</h3><p>${esc(data.materials.join(', '))}</p>`)
+  }
+  let timer, busy=false, result=''
+  async function poll(){
+    clearTimeout(timer)
+    if(!panel.isConnected)return
+    if(!busy)try{
+      const data=await api('scales')
+      updateScales(data.devices)
+      start.disabled=!data.enabled||data.seconds>0
+      const stats=data.stats
+      panel.querySelector('#capacity').textContent=stats?
+        stats.count+' Rollen · '+stats.size+' / '+stats.limit+' Bytes'+(stats.size>stats.limit?' · Bestand zu groß':''):
+        'Ungültige NFC-Daten. Bitte Namen und Kennungen prüfen.'
+      info.textContent=!data.enabled?'Waagendienst inaktiv. Mit Start-Spulenwerk.bat starten.':
+        data.seconds?'Suche im LAN · noch '+data.seconds+' Sekunden':result
+      for(const form of [...near.children]){
+        if(!data.candidates.some(c=>form.id==='fp'+c.fingerprint))form.remove()
+      }
+      for(const c of data.candidates){
+        if(document.getElementById('fp'+c.fingerprint))continue
+        const form=document.createElement('form')
+        form.id='fp'+c.fingerprint
+        form.innerHTML=`<h3>Waage · ${esc(c.ip)}</h3>
+          <p>SHA-256 mit dem LCD vergleichen. Nur bei Übereinstimmung die PIN eingeben.</p>
+          <code style="overflow-wrap:anywhere">${esc(c.fingerprint.match(/.{16}/g).join(' '))}</code>
+          <label>Bei gleicher NFC-ID beim Erstabgleich<select>
+            <option value="server">Spulenwerk hat Vorrang</option>
+            <option value="scale">Waage hat Vorrang</option>
+          </select></label><p>Archivierte Rollen bleiben geschützt. Bei Vorrang der Waage werden bestehende Rollendaten einschließlich Nettogewicht aktualisiert.</p>
+          <label>LCD-PIN<input type="password" maxlength="8" required pattern="[0-9]{8}" inputmode="numeric" autocomplete="off"></label>
+          <button class="primary">Koppeln und synchronisieren</button>`
+        form.onsubmit=async e=>{
+          e.preventDefault();e.stopPropagation()
+          if(busy)return
+          busy=true
+          const pin=form.querySelector('input')
+          try{
+            const r=await api('scales/approve',{pin:pin.value,fingerprint:c.fingerprint,priority:form.querySelector('select').value})
+            result=r.device+' gekoppelt. Die Waage startet neu.'
+            near.replaceChildren()
+          }catch(err){notice(err.message)}
+          finally{pin.value='';busy=false;poll()}
+        }
+        near.append(form)
+      }
+      linked.replaceChildren()
+      for(const d of data.devices){
+        const row=document.createElement('div')
+        row.className='row'
+        const label=document.createElement('p'), revoke=document.createElement('button')
+        const status={412:'Versionskonflikt · inventory.pending sichern',413:'Bestand zu groß',422:'Ungültige Daten',503:'Dienst nicht verfügbar'}[d.last_status]
+        label.textContent=(d.label?d.label+' · ':'')+d.device+' · '+(status||(d.imported?'Bestand übernommen':'Erstimport ausstehend'))+
+          (d.last_seen?' · Letzter Kontakt '+d.last_seen+' UTC':'')
+        revoke.textContent='Zugriff entziehen'
+        revoke.onclick=async()=>{
+          if(!confirm('Geräteschlüssel sperren? Die Rollen bleiben erhalten.'))return
+          await api('scales/'+encodeURIComponent(d.device),{},'DELETE');poll()
+        }
+        row.append(label,revoke);linked.append(row)
+      }
+    }catch(err){info.textContent=err.message}
+    clearTimeout(timer)
+    timer=setTimeout(poll,3000)
+  }
+  start.onclick=async()=>{
+    start.disabled=true
+    try{await api('scales/discover',{});poll()}catch(err){info.textContent=err.message;start.disabled=false}
+  }
+  poll()
+}
