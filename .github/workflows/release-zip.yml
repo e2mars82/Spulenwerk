@@ -1,0 +1,28 @@
+name: Filamentverwaltung.zip zum Release hinzufügen
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    if: ${{ !contains(github.event.release.assets.*.name, 'Filamentverwaltung.zip') }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Versionspaket erstellen und anhängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -Fx "VERSION = \"${TAG#v}\"" main.py
+          git archive --format=zip --prefix=Spulenwerk/ -o Filamentverwaltung.zip HEAD
+          unzip -tq Filamentverwaltung.zip
+          gh release upload "$TAG" Filamentverwaltung.zip

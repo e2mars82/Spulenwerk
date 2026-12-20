@@ -1,5 +1,56 @@
 # Spulenwerk – lokale Filamentverwaltung
 
+## Bestand und AMS auf dem Handy ab 1.12.0
+
+Im **Bestand** blenden **Kennzahlen** und **Filter** die beiden Bereiche unabhängig ein und aus. Die Auswahl bleibt auf dem Gerät gespeichert. Eingeklappte Filter wirken weiter. Auf schmalen Bildschirmen stehen zwei Spulen nebeneinander.
+
+Unter **AMS** ohne vorausgewählte Spule das gewünschte Fach antippen. Links Hersteller und Farbe wählen. Rechts erscheint die gefilterte Liste. Spule auswählen und speichern oder den Farbkreis direkt ins Fach ziehen. Zum Lösen die belegte Spule zurück nach links ziehen. Ziehen speichert sofort.
+
+In der Android-App bei geöffnetem Fachdialog den NFC-Tag ans Handy halten. Die aktive Spule wird auch bei eingeklappten oder abweichenden Filtern sofort zugeordnet und ersetzt die bisherige Belegung des Fachs. Ein unbekannter oder archivierter Tag ändert nichts. Nach dem Schließen des Fachdialogs öffnet ein Scan wieder die normale Spulenansicht.
+
+## AMS-Übersicht ab 1.11.0
+
+1. Unter **Geräte** den Drucker und die Filamentzuführung einrichten. Im Reiter **AMS** erscheinen die gemeldeten Einheiten je Drucker. Ohne Meldung dient die konfigurierte Zuführung als Vorgabe.
+2. Die Fachfarbe stammt aus der Druckermeldung. Fehlt sie, zeigt das Fach die Farbe der zugeordneten Spule. Der Punkt neben der Spulennummer zeigt immer die Bestandsfarbe. Bei ausgeschalteter Überwachung aktualisiert **Status abrufen** die Anzeige manuell.
+3. Aktive Spule suchen und auf das Fach ziehen oder nacheinander Spule und Fach antippen. Ein Wechsel innerhalb eines Druckers gibt das bisherige Fach frei. Zum Wechsel zwischen Druckern zuerst die alte Zuordnung über den Stift lösen.
+4. Bei einem laufenden Druck bleiben die Zuordnungen gesperrt. Fächer mit geplanten Gramm unter **Spulen zuordnen** bearbeiten. Änderungen gelten nur in Spulenwerk. Die Spule selbst am Drucker einlegen.
+
+## Automatische Druckersuche ab 1.10.0
+
+1. **Geräte → Drucker einrichten** öffnen. Spulenwerk wartet 45 Sekunden auf SSDP-Ankündigungen der Drucker. Gleichzeitig geöffnete Assistenten teilen sich das Suchfenster. **Erneut suchen** startet nach Ablauf einen neuen Durchlauf.
+2. Den gewünschten Drucker auswählen. Name, Modell, Seriennummer und IP werden vorgeschlagen. Die tatsächliche Filamentzuführung auswählen. Bereits eingerichtete Drucker sind markiert. Über **Bearbeiten** lässt sich eine neue IP für die gespeicherte Seriennummer übernehmen.
+3. IP und Seriennummer direkt am Drucker vergleichen. Geräteankündigungen sind nicht authentifiziert. **Weiter** vergleicht die ausgewählte Seriennummer vor dem Speichern mit dem Druckerzertifikat. Bei einem Widerspruch Adresse und Gerät prüfen.
+4. Für den lokalen MQTT-Zugriff den LAN-Code des Druckers eintragen. Das Speichern und die Aktivierung der Überwachung erfolgen erst nach Bestätigung. Durch die Suche allein wird kein Drucker eingerichtet.
+
+Die Suche empfängt nur Ankündigungen am Spulenwerk-Server. Sie benötigt keinen LAN-Code. Für MQTT über TLS muss sich Spulenwerk auch beim reinen Lesen anmelden. Die Cloud-Verbindung kann bestehen bleiben, soweit die Firmware lokalen Zugriff zulässt. Ein Mitschnitt der verschlüsselten Verbindung liefert keine lesbaren Druckberichte.
+
+**Wenn kein Gerät erscheint**, prüfe, ob Server und Drucker im selben Heimnetz sind und eingehende UDP-Meldungen auf Port 2021 und 1990 den Server erreichen. WLAN-Client-Isolation, getrennte VLANs, Docker-Netzwerke oder ein bereits belegter Port können die Erkennung verhindern. Die mitgelieferte Compose-Konfiguration nutzt das Host-Netzwerk. Die manuelle IP-Eingabe und die Erkennung per Zertifikat bleiben verfügbar. [Technische Hinweise zur Geräteerkennung](https://github.com/voska/bambu/blob/main/docs/protocol.md#discovery)
+
+## Bambu Lab im Cloud-Betrieb ab 1.9.0
+
+Spulenwerk kann mehrere Drucker gleichzeitig über ihr lokales Netzwerk beobachten. Die Verbindung verwendet ausschließlich den MQTT-Statuskanal. Spulenwerk veröffentlicht keine Druckerbefehle und benötigt kein Bambu-Kontopasswort. Der LAN-Code selbst kann weitergehende Rechte haben. Den Code vertraulich behandeln. Ob der Drucker während der Cloud-Verbindung lokale Meldungen liefert, hängt von Modell und Firmware ab.
+
+1. Vor dem Update Datenbank und `printer.key` sichern. Den Server mit demselben Datenordner oder Docker-Volume aktualisieren. Nur eine Serverinstanz verwenden.
+2. Am Drucker die Cloud-Verbindung beibehalten und **LAN Only** ausgeschaltet lassen. Für Spulenwerk ist kein Entwicklermodus vorgesehen. Den LAN-Zugangscode am Drucker ablesen. Der Server benötigt Zugriff auf TCP 8883 im Heimnetz.
+3. Unter **Geräte → Drucker einrichten** oder **Bearbeiten** das Modell und die tatsächliche Zuführung wählen. Im dritten Schritt **Live-Überwachung automatisch starten** aktivieren. Vorhandene Profile bleiben bis zur Aktivierung im Einzelabruf. Bei der ersten Verbindung die Geräteadresse sorgfältig prüfen.
+4. Nach **Live · Nur Lesen** auf Statusmeldungen warten. Unter **Spulen zuordnen** jedes belegte Fach mit einer aktiven Rolle verbinden. Bei einem Spulenwechsel die Zuordnung vor dem nächsten Druck prüfen. Die Anzeige liest ausschließlich eingehende Meldungen. Bei einzelnen Firmwareständen erscheinen Teilinformationen erst bei der nächsten Änderung.
+
+| Modell | Zuordnung |
+|---|---|
+| A1 und A1 mini | Externe Spule oder die gemeldeten Fächer des AMS Lite |
+| P1S | Externe Spule oder AMS mit getrennten Fachnummern für mehrere Einheiten |
+| H2C | Zwei externe Positionen sowie die vom Drucker gemeldeten AMS- und AMS-HT-Fächer. Die Zuordnung beider Extruder vor dem Druck prüfen. |
+
+Der Server verbindet sich nach einem Neustart automatisch mit aktivierten Profilen und versucht bei Unterbrechungen erneut eine Verbindung. Der Browser muss dafür nicht geöffnet bleiben. Unter **Geräte** erscheinen gemeldeter Druckname, Fortschritt, Restzeit in Minuten, Düsen- und Betttemperatur sowie die gemeldete AMS-Belegung.
+
+### Verbrauch nach Druckende
+
+- **Einmaliger Slicer-Plan** – Vor dem nächsten Druck den exakten gemeldeten Drucknamen und die Slicer-Schätzung in ganzen Gramm für alle verwendeten Fächer eintragen. Der Plan gilt nur für den nächsten beobachteten Start. Ein übereinstimmender, vollständig beobachteter Druck mit erfolgreichem Abschluss bucht die geplanten Mengen ab. Dieser Weg funktioniert auch ohne AMS-Reststände.
+- **Optionale AMS-Schätzung** – Ohne Plan kann Spulenwerk bei aktivierter Option den Rückgang der gemeldeten Restprozente mit der Originalfüllung multiplizieren. Bei einer 1.000-g-Spule ergeben 65 auf 62 Prozent geschätzte 30 g. Die Spule muss bereits bei der Zuordnung eine eindeutige gemeldete RFID-Kennung haben. Fehlende, steigende oder auf null fallende Reststände sowie unklare Fachwechsel erlauben keine verlässliche Schätzung. Das gilt auch für Drucker, die kein aktives Fach melden.
+- **Prüffall** – Fehlen eindeutige Angaben, beginnt die Beobachtung mitten im Druck, wird der Druck abgebrochen oder die Verbindung unterbrochen, erfolgt kein automatischer Abzug. Unter **Historie** den Vorgang prüfen und den tatsächlichen Bestand bei Bedarf mit der Waage korrigieren. Ohne Start- und Endmeldung kann ein ganzer Druck unerkannt bleiben.
+
+Die Quellen **Slicer** und **AMS** in der Historie kennzeichnen Schätzwerte. Ein direkt gemessener Verbrauch pro Rolle steht im lokalen Statuskanal nicht zuverlässig zur Verfügung. Beim Wechsel der Spule oder des Druckauftrags gespeicherte Pläne prüfen. Bei laufendem Druck ist die Zuordnung gesperrt.
+
 ## Papierkorb und Waagenabgleich ab 1.8.0
 
 Über die Kästchen im **Papierkorb** einzelne Spulen oder **Alle auswählen** markieren. Oben erscheinen **Wiederherstellen**, **Endgültig löschen** und **Auswahl aufheben**. Die Auswahl wird gemeinsam bestätigt. **Papierkorb leeren** erscheint nur ohne Auswahl.
@@ -73,7 +124,7 @@ Beim Update werden bestehende Spulentypen aus dem bisherigen Katalog und ergänz
 
 Nach der Anmeldung prüft der aktive Tab alle drei Sekunden per AJAX den Serverstand. Änderungen aus anderen Sitzungen und von synchronisierten Waagen erscheinen ohne Neuladen. Bei unveränderten Daten liefert der Server nur HTTP 204. Beim Zurückkehren in den Tab wird sofort geprüft. Nach Verbindungsfehlern versucht es die Anwendung automatisch erneut.
 
-Suche, Filter, Sortierung, Waagenauswahl und offene Formulare bleiben erhalten. Die separaten Live-Abfragen der Waagen laufen unabhängig. Der Druckerbereich zeigt die zuletzt in Spulenwerk gespeicherten Statusdaten. Eine neue MQTT-Abfrage erfolgt weiterhin über **Status abrufen**.
+Suche, Filter, Sortierung, Waagenauswahl und offene Formulare bleiben erhalten. Die Live-Abfragen der Waagen und Drucker laufen unabhängig. Ohne laufende Überwachung aktualisiert **Status abrufen** den Druckerstatus.
 
 ## Waagen fernsteuern mit Spulenwerk 1.2.0 und Firmware 6.3
 
@@ -181,14 +232,14 @@ Mit dem Passwort aus der Sicherung anmelden und Rollen sowie Historie prüfen. D
 Bei einem Update zuerst eine Sicherung erstellen. Im bestehenden Compose-Projekt die Programmdateien ersetzen und `docker compose up -d --build` ausführen. Die Migration ergänzt die Druckertabelle. Bestehende Rollen bleiben erhalten.
 
 1. **Geräte → Drucker einrichten** öffnen. Anzeigenamen, Modell und Filamentzuführung festlegen. Das Modellfeld erlaubt freie Eingaben. Die Firmware ist optional.
-2. Am Drucker die IP-Adresse, Seriennummer des Druckers und den LAN-Zugangscode ablesen. Die Menüführung hängt von Modell und Firmware ab. Die Adresse muss für den Container erreichbar sein. Unterstützt werden private IPv4-Netze (10/8, 172.16/12, 192.168/16). Eine DHCP-Reservierung im Router hilft bei wechselnden IP-Adressen.
-3. Adresse am Gerät kontrollieren und speichern. Die erste Verbindung vertraut dem vorgefundenen Zertifikat. Nur in einem vertrauenswürdigen Netz einrichten. Für den Transport vom Browser zur WebUI bei Bedarf HTTPS per Reverse-Proxy bereitstellen. Auf der Verbindung vom Backend zum Drucker wird MQTT über TLS auf Port 8883 verwendet. Der Fingerabdruck wird nach erfolgreicher Anmeldung und Kanalbestätigung gespeichert. Bei Zertifikatswechsel blockiert die App erneute Anmeldungen. Erst die Ursache prüfen und gegebenenfalls das Profil entfernen und neu einrichten.
+2. Die private Drucker-IP eintragen und **Seriennummer erkennen** wählen. Bei leerem Feld erfolgt die Erkennung über **Weiter**. Dazu liest der Server nur das TLS-Zertifikat an der angegebenen IP auf Port 8883, ohne den LAN-Code zu senden. Die Seriennummer mit dem Gerät vergleichen. Bei Bedarf manuell eintragen. Der LAN-Zugangscode ist das Passwort für die lokale MQTT-Anmeldung und kann bei unveränderter Verbindung im gespeicherten Profil leer bleiben. Die Menüführung hängt von Modell und Firmware ab. Die Adresse muss für den Container erreichbar sein. Unterstützt werden private IPv4-Netze (10/8, 172.16/12, 192.168/16). Eine DHCP-Reservierung im Router hilft bei wechselnden IP-Adressen.
+3. Adresse am Gerät kontrollieren und speichern. Bei automatischer Erkennung muss das Zertifikat mit dem bei der Erkennung gelesenen übereinstimmen. Bei manueller Einrichtung vertraut die erste Verbindung dem vorgefundenen Zertifikat. Nur in einem vertrauenswürdigen Netz einrichten. Für den Transport vom Browser zur WebUI bei Bedarf HTTPS per Reverse-Proxy bereitstellen. Auf der Verbindung vom Backend zum Drucker wird MQTT über TLS auf Port 8883 verwendet. Der Fingerabdruck wird nach erfolgreicher Anmeldung und Kanalbestätigung gespeichert. Bei Zertifikatswechsel blockiert die App erneute Anmeldungen. Erst die Ursache prüfen und gegebenenfalls das Profil entfernen und neu einrichten.
 4. Bei ausgeschaltetem Drucker den Test abwählen. Später über **Status abrufen** prüfen. Jede Abfrage stellt kurz eine Verbindung her. Der Zeitstempel bezeichnet die letzte Abfrage. Status, Auftrag, Fortschritt, Düsen- und Betttemperatur erscheinen nur, wenn der Drucker sie während der Abfrage meldet. Bei erfolgreicher Anmeldung ohne Druckbericht Seriennummer und lokale Zugriffsrechte kontrollieren. Einige Modelle liefern nur Änderungen. Bei fehlender Verbindung Netzwerk, Firewall, Firmware und LAN-Freigabe prüfen.
 5. Für weitere Drucker den Assistenten erneut aufrufen. Unter **Bearbeiten** kann der bisherige Code durch ein leeres Eingabefeld beibehalten werden. Bei neuer IP ohne gespeicherten Fingerabdruck ist er erneut erforderlich. Für eine andere Seriennummer ein neues Profil anlegen.
 
 Der LAN-Code wird mit Fernet verschlüsselt. Der Schlüssel liegt separat im Volume unter /data/printer.key. Die SQLite-Sicherung enthält die Profile und verschlüsselten Codes, aber keinen Schlüssel. Nach Wiederherstellung in einem frischen Volume den LAN-Code jedes Druckers erneut eingeben. Das Volume und die Sicherungen vor fremdem Zugriff schützen.
 
-Spulenwerk abonniert nur den Statuskanal `device/<Seriennummer>/report`. Es gibt keine automatische Suche, laufende Überwachung, Fernsteuerung oder automatische Verbrauchsbuchung. Modell und Filamentzuführung dienen der Beschreibung. Die echte Kompatibilität hängt von Firmware und LAN-Zugriff ab. Protokollreferenz [OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI/blob/main/mqtt.md).
+Spulenwerk abonniert ausschließlich den Statuskanal `device/<Seriennummer>/report`. Die Konfiguration erfolgt manuell. Zur automatischen Überwachung und Buchung siehe den Abschnitt am Anfang des Handbuchs. Protokollreferenz [OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI/blob/main/mqtt.md).
 
 ## HTTP-API
 
@@ -197,6 +248,12 @@ Gleicher Ursprung wie die WebUI. JSON senden, Sitzungscookie behalten und bei Ä
 | Methode und Pfad | Funktion |
 |---|---|
 | GET /health | Erreichbarkeit |
+| POST /api/printers/identify | Seriennummer aus dem Zertifikat an der angegebenen privaten IP ermitteln |
+| GET /api/printers/live | Letzte Statusmeldungen der überwachten Drucker |
+| POST /api/printers/discovery | 45 Sekunden Empfang von Druckerankündigungen starten |
+| GET /api/printers/discovery | Gefundene Drucker und verbleibende Zeit anzeigen |
+| PUT /api/printers/{id}/slot | Einzelnes Fach ändern (revision, slot, roll als Spulennummer oder null). Mit roll gleich null und zusätzlichem Feld nfc wird die aktive Spule per Tag zugeordnet. |
+| PUT /api/printers/{id}/mapping | Fächer, optionalen Slicer-Plan in ganzen Gramm und AMS-Schätzung speichern |
 | GET /api/auth | Ersteinrichtung und Anmeldestatus |
 | POST /api/auth | password und setup als Boolean für Ersteinrichtung oder Anmeldung |
 | POST /api/logout | Sitzung löschen |

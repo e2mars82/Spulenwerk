@@ -1,6 +1,10 @@
 # Spulenwerk
 
-**Lokale Filamentverwaltung für den 3D-Druck · Version 1.8.1**
+**Lokale Filamentverwaltung für den 3D-Druck · Version 1.12.0**
+
+[Aktuelle Filamentverwaltung.zip herunterladen](https://github.com/e2mars82/Spulenwerk/releases/latest/download/Filamentverwaltung.zip) · [Alle Versionen](https://github.com/e2mars82/Spulenwerk/releases)
+
+Im Reiter **AMS** kannst du ein Fach antippen und in der Android-App direkt den NFC-Tag der Spule scannen. Alternativ nach Hersteller und Farbe filtern und die Spule zum Fach ziehen. Die Zuordnung bleibt in Spulenwerk. Der Drucker erhält keine Befehle.
 
 Wie viel Filament ist noch auf der Spule und wo liegt sie? Spulenwerk verwaltet einzelne Rollen im Heimnetz. Beim Scannen einer NFC-Kennung öffnet sich die passende Spule mit Foto, Restgewicht und Lagerort. Für einen unbekannten Tag öffnet sich die Neuanlage mit vorausgefüllter Kennung.
 
@@ -14,10 +18,28 @@ Der Server läuft mit Docker oder direkt unter Windows. Du kannst sofort mit dem
 | Spulen | Leergewichte je Spulentyp hinterlegen, Fotos aufnehmen, mehrere Spulen archivieren, löschen oder wiederherstellen |
 | Waagen | Gekoppelte Waage auswählen, Tara setzen, wiegen und Nettogewicht übernehmen |
 | NFC | Android-App mit integriertem Leser, auf dem iPhone vorbereitete NFC-Links öffnen |
-| Bambu Lab | Drucker über den Assistenten manuell einrichten und den Status im LAN abrufen |
+| Bambu Lab | A1, A1 mini, P1S und H2C lokal überwachen, Restzeit und Temperaturen verfolgen und Spulen den AMS-Fächern zuordnen |
 | Daten | Buchungen nachverfolgen, Bestand als CSV exportieren und die SQLite-Datenbank mit Fotos sichern |
 
-Der Druckerstatus löst in dieser Version keine automatische Verbrauchsbuchung aus. Ein aktuelles Restgewicht kannst du über die Waage übernehmen oder im Bestand korrigieren.
+Unter **Geräte → Drucker einrichten** startet automatisch eine 45 Sekunden lange Suche nach Geräteankündigungen im Heimnetz. Den gewünschten Drucker auswählen, die angezeigte IP und Seriennummer am Gerät prüfen und den LAN-Code für die MQTT-Anmeldung eintragen. Die Suche selbst braucht keinen Code. Bleibt die Liste leer, kannst du die IP manuell eingeben und **Seriennummer erkennen** wählen. Unter **Bearbeiten** kannst du eine geänderte IP für ein vorhandenes Profil übernehmen.
+
+Im dritten Schritt **Live-Überwachung automatisch starten** wählen. Bambu Cloud kann aktiv bleiben, sofern die Firmware lokales MQTT im Cloud-Betrieb zulässt. Spulenwerk sendet keine Druckerbefehle.
+
+Unter **Spulen zuordnen** kannst du für den nächsten Druck Slicer-Mengen eintragen oder die AMS-Schätzung aktivieren. Nach erfolgreichem Druck bucht Spulenwerk nur eindeutig zugeordnete Mengen ab. Unklare Abschlüsse landen als Prüffälle in der Historie. Einzelheiten und Grenzen stehen im [Handbuch](HANDBUCH.md).
+
+## Spulenwerk aus dem aktuellen Release bauen und starten
+
+Unter Linux mit Bash, Python 3, curl und Docker Compose v2 ausführen.
+
+```bash
+bash install-spulenwerk.sh
+```
+
+Das Skript lädt `Filamentverwaltung.zip` aus dem neuesten GitHub-Release, entpackt es und führt `docker compose up -d --build` aus. Compose baut das Image und startet oder aktualisiert den Container im Hintergrund. Das Projekt heißt standardmäßig `spulenwerk`. Wenn deine Installation einen anderen Projektnamen verwendet, setze `COMPOSE_PROJECT_NAME` auf diesen Namen, damit das bisherige Datenvolume verwendet wird.
+
+Mit `SPULENWERK_SHARE_URL` kannst du eine eigene Nextcloud-Ordnerfreigabe im Format `https://cloud.example.org/index.php/s/FREIGABE` angeben. Dann verwendet das Skript die höchste Version mit dem Dateinamen `Spulenwerk-X.Y.Z.zip` aus diesem Ordner.
+
+Beim Beenden löscht das Skript seinen temporären Ordner samt ZIP und entpackten Dateien, auch bei Fehlern. Den Containerstatus kannst du mit `docker ps` prüfen.
 
 ## Schnellstart mit Docker
 

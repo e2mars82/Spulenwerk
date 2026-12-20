@@ -90,6 +90,21 @@ async function refresh(background=false){
   if(id===requestId){loading=false;scheduleSync()}
  }
 }
+function bindStockPanels(){
+ for(const button of document.querySelectorAll('#stockPanels button')){
+  const id=button.getAttribute('aria-controls'),panel=document.getElementById(id)
+  const key='spulenwerk.hidden.'+id
+  function display(hidden){
+   panel.hidden=hidden
+   button.setAttribute('aria-expanded',String(!hidden))
+  }
+  try{display(localStorage.getItem(key)==='1')}catch{display(false)}
+  button.onclick=()=>{
+   display(!panel.hidden)
+   try{localStorage.setItem(key,panel.hidden?'1':'0')}catch{}
+  }
+ }
+}
 function render(update,printerChange){
  const active=rolls.filter(r=>!r.archived), known=active.filter(r=>r.net!=null)
  const jobs=events.filter(e=>e.kind==='Druck'), pending=events.filter(e=>e.issue&&!e.resolved)
@@ -97,7 +112,7 @@ function render(update,printerChange){
  picked.clear()
  const stock=page==='Bestand'
   const title=`<div class="row"><h1>${stock?'Filamentbestand':page}</h1>${stock?'<div class="tagActions">'+btn('nfc-scan','NFC scannen','accent')+btn('new','＋ Rolle anlegen','primary')+'</div>':''}</div><div id="issues"></div>`
-  root.innerHTML=`<div id="dock"><header>${brand}<nav>${['Bestand','Spulentypen','Historie','Geräte','Daten','Papierkorb'].map(t=>btn(t,t,page===t?'active':'')).join('')}</nav>${btn('logout','Abmelden','quiet')}</header>
+  root.innerHTML=`<div id="dock"><header>${brand}<nav>${['Bestand','AMS','Spulentypen','Historie','Geräte','Daten','Papierkorb'].map(t=>btn(t,t,page===t?'active':'')).join('')}</nav>${btn('logout','Abmelden','quiet')}</header>
    ${stock?'<section class="wrap" id="stockTop">'+title+'<div id="stockTools"></div></section>':''}</div>
    <section class="wrap">${stock?'':title}<div id="view"></div></section>`
   window.scrollTo(0,0)
@@ -108,8 +123,11 @@ function render(update,printerChange){
  const expanded=[...view.querySelectorAll('.event details[open]')].map(el=>el.closest('.event').dataset.event)
  if(page==='Bestand'){
  if(!update){
- $('#stockTools').innerHTML=`<div id="summaryStats"></div>
- <div class="filters"><input id="search" type="search" placeholder="Rolle, Farbe, NFC oder Ort suchen …" aria-label="Suche">
+ $('#stockTools').innerHTML=`<div id="stockPanels">
+ <button type="button" aria-controls="summaryStats">Kennzahlen</button>
+ <button type="button" aria-controls="stockFilters">Filter<span id="filterCount"></span></button></div>
+ <div id="summaryStats"></div>
+ <div class="filters" id="stockFilters"><input id="search" type="search" placeholder="Rolle, Farbe, NFC oder Ort suchen …" aria-label="Suche">
  <select id="makerFilter" aria-label="Hersteller"></select>
  <select id="material" aria-label="Material"></select>
  <select id="status" aria-label="Status">${options(['Aktiv','Niedrig','Archiv'])}</select>
@@ -118,6 +136,7 @@ function render(update,printerChange){
  <small id="pickCount" aria-live="polite"></small><div id="bulkActions"></div></div>`
  view.innerHTML='<div id="cards"></div><h2>Letzte Drucke</h2><div id="recent"></div>'
  bindSelection($('#cards'))
+ bindStockPanels()
  }
  $('#summaryStats').innerHTML=`<div class="stats">${[['Aktive Rollen',active.length],['Nettobestand',gram(known.reduce((s,r)=>s+r.net,0))],['Niedriger Bestand',active.filter(low).length],['Druckaufträge',jobs.length]].map(([t,v])=>`<article>${t}<strong>${v}</strong></article>`).join('')}</div>
  ${known.length<active.length?'<p>Rollen mit unbekanntem Gewicht sind im Nettobestand nicht enthalten.</p>':''}`
@@ -131,7 +150,8 @@ function render(update,printerChange){
  }
  $('#recent').innerHTML=historyHtml(jobs.slice(0,3))
  $('.filters').oninput=cards; cards()
- }else if(page==='Historie')view.innerHTML=historyHtml(events)
+ }else if(page==='AMS')renderAMS(view,update)
+ else if(page==='Historie')view.innerHTML=historyHtml(events)
  else if(page==='Papierkorb'){
   view.innerHTML=trashView()
   visibleRolls=trash
@@ -217,6 +237,8 @@ function trimSelection(list){
 function cards(){
  const q=$('#search').value.toLowerCase(),m=$('#material').value,s=$('#status').selectedIndex,o=$('#order').selectedIndex
  const maker=$('#makerFilter').value
+ const filters=[q,m,s,maker].filter(Boolean).length
+ $('#filterCount').textContent=filters?' · '+filters+' aktiv':''
  const list=rolls.filter(r=>!!r.archived===(s===2)&&(s!==1||low(r))&&(!m||m===r.material)&&(!maker||maker===r.maker)&&('#'+r.id+' '+[r.material,r.maker,r.shade,r.nfc,r.location,r.color].join(' ')).toLowerCase().includes(q))
  if(o===1)list.sort((a,b)=>(a.net??Infinity)-(b.net??Infinity))
  if(o===2||o===3)list.sort((a,b)=>(o===2?1:-1)*collator.compare(a.maker,b.maker))
@@ -233,7 +255,7 @@ function cards(){
  syncSelection()
 }
 function historyHtml(list){
- return list.map(e=>`<article class="event" data-event="${esc(e.id)}"><small>${new Date(e.stamp.replace(' ','T')+'Z').toLocaleString('de-DE')} · ${e.kind} ${e.kind==='Druck'?'· Simulation · '+e.result:''}</small>
+ return list.map(e=>`<article class="event" data-event="${esc(e.id)}"><small>${new Date(e.stamp.replace(' ','T')+'Z').toLocaleString('de-DE')} · ${e.kind} ${e.kind==='Druck'?'· '+esc(e.payload.source||'Simulation')+' · '+esc(e.result):''}</small>
  <h3>${esc(e.title)}</h3>${e.issue?`<p class="warn">${esc(e.issue)} ${e.resolved?'· Geprüft':btn('resolve:'+encodeURIComponent(e.id),'Prüfen')}</p>`:''}
  ${e.lines.map(l=>`<p>${roll(l.roll)?name(roll(l.roll)):'#'+l.roll+' (Papierkorb)'} · ${esc(e.payload.lines?.find(x=>x.roll===l.roll)?.slot)} ${l.delta==null?'':gram(l.delta)+' → '}${gram(l.balance)} ${e.kind==='Druck'?'(geschätzt)':''} ${l.cost==null?'':'· '+num(l.cost/100)+' €'} ${!roll(l.roll)||roll(l.roll).archived?'':btn('correct:'+l.roll,'Korrektur','quiet')}</p>`).join('')}
  <details><summary>Ereignis-ID</summary>${esc(e.id)} ${e.issue?esc(JSON.stringify(e.payload.lines)):''} ${esc(e.payload.resolves)}</details></article>`).join('')||'<p>Noch keine Einträge.</p>'

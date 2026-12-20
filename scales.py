@@ -1,4 +1,6 @@
 """Zeitlich begrenzte LAN-Erkennung und getrennter TLS-PSK-Geräteport."""
+import errno
+import logging
 import hashlib
 import http.client
 import http.server
@@ -20,6 +22,7 @@ from scale_store import exchange, snapshot, LIMIT
 from scale_control import Controls
 
 NETWORKS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")]
+log = logging.getLogger("uvicorn.error")
 
 
 def private(ip):
@@ -158,16 +161,26 @@ class Link:
         self.until = 0
         self.seen = {}
         self.server = None
+        self.problem = ""
 
     def start(self):
         if not getattr(ssl,"HAS_PSK",False):
             raise RuntimeError("Python ab 3.13 mit TLS-PSK erforderlich")
-        self.server = DeviceServer(("",8443),DeviceHandler)
+        try:
+            self.server = DeviceServer(("",8443),DeviceHandler)
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE:
+                raise
+            self.problem = "Waagendienst konnte nicht starten. TCP-Port 8443 ist belegt."
+            log.warning(self.problem)
+            return
+        self.problem = ""
         self.server.link = self
         threading.Thread(target=self.server.serve_forever,daemon=True).start()
 
     def stop(self):
         self.until = 0
+        self.problem = ""
         if self.server:
             self.server.shutdown()
             self.server.server_close()
@@ -176,7 +189,7 @@ class Link:
     def discover(self):
         with self.lock:
             if not self.server:
-                raise HTTPException(503,"Waagendienst nicht aktiviert.")
+                raise HTTPException(503,self.problem or "Waagendienst nicht aktiviert.")
             if self.until > time.monotonic():
                 return True
             udp = socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
@@ -215,7 +228,7 @@ class Link:
                 stats = None
         with self.lock:
             now=time.monotonic()
-            return dict(devices=devices, enabled=bool(self.server), stats=stats, seconds=max(0,int(self.until-now)),
+            return dict(devices=devices, enabled=bool(self.server), problem=self.problem, stats=stats, seconds=max(0,int(self.until-now)),
                 candidates=[dict(fingerprint=h,ip=v[0]) for h,v in self.seen.items()
                             if now<self.until and now-v[1]<10])
 

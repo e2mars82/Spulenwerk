@@ -3,7 +3,7 @@ services:
     build: .
     network_mode: host
     environment:
-      SCALES: "1"
+      SCALES: "${SCALES:-1}"
       UVICORN_PORT: "${PORT:-8080}"
     volumes:
       - bestand:/data

@@ -22,10 +22,13 @@ from pydantic import BaseModel, Field, ConfigDict
 from devices import scale_net, printer_usage
 from cryptography.fernet import Fernet, InvalidToken
 import bambu
+import printer_watch
+import printer_discovery
+import re
 import scales
 import scale_store
 
-VERSION = "1.8.1"
+VERSION = "1.12.0"
 
 DB = Path(os.getenv("DATA_DIR", "data")) / "bestand.sqlite"
 MIGRATIONS = ["""
@@ -107,6 +110,13 @@ CREATE INDEX photos_roll ON photos(roll,id);
 UPDATE ui_revision SET token=lower(hex(randomblob(16)));
 """)
 MIGRATIONS.append("ALTER TABLE scales ADD COLUMN sync_base BLOB;")
+MIGRATIONS.append("""
+ALTER TABLE printers ADD COLUMN monitor INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE printers ADD COLUMN mapping TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE printers ADD COLUMN map_version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE printers ADD COLUMN active_job TEXT;
+UPDATE ui_revision SET token=lower(hex(randomblob(16)));
+""")
 VIEW = """SELECT r.*,p.maker,p.material,p.shade,p.color,p.diameter
           FROM rolls r JOIN products p ON p.id=r.product WHERE r.id NOT IN (SELECT roll FROM trash)"""
 sessions = {}
@@ -138,8 +148,11 @@ async def lifespan(app):
     if os.getenv("SCALES","0")=="1":
         link.start()
     try:
+        streams.start()
         yield
     finally:
+        discovery.stop()
+        streams.stop()
         link.stop()
 
 
@@ -576,52 +589,56 @@ class Event(BaseModel):
 
 @app.post("/api/events")
 def book(e: Event):
-    payload = e.model_dump_json()
     with database(True) as db:
-        old = db.execute("SELECT * FROM events WHERE id=?", (e.id,)).fetchone()
-        if old:
-            if old["payload"] != payload:
-                raise HTTPException(409, "Ereignis-ID bereits anders verwendet.")
-            return dict(issue=old["issue"], duplicate=True)
-        if e.kind == "Waage" and not e.confirmed:
-            raise HTTPException(400, "Wiegung bestätigen.")
-        issue = None
-        changes = []
-        if e.kind == "Druck" and printer_usage(e.result, e.lines) is None:
-            issue = "Druck oder Zuordnung unklar. Verbrauch je Rolle prüfen."
-        elif e.kind != "Druck" and len(e.lines) != 1:
-            raise HTTPException(400, "Genau eine Rolle auswählen.")
-        else:
-            for line in e.lines:
-                r = db.execute("SELECT * FROM rolls WHERE id=? AND archived=0", (line.roll,)).fetchone()
-                if not r or line.amount is None:
-                    issue = "Rolle oder Menge fehlt."
+        return book_in_db(db,e)
+
+
+def book_in_db(db,e,source=None):
+    payload = e.model_dump_json() if not source else json.dumps(dict(e.model_dump(),source=source))
+    old = db.execute("SELECT * FROM events WHERE id=?", (e.id,)).fetchone()
+    if old:
+        if old["payload"] != payload:
+            raise HTTPException(409, "Ereignis-ID bereits anders verwendet.")
+        return dict(issue=old["issue"], duplicate=True)
+    if e.kind == "Waage" and not e.confirmed:
+        raise HTTPException(400, "Wiegung bestätigen.")
+    issue = None
+    changes = []
+    if e.kind == "Druck" and printer_usage(e.result, e.lines) is None:
+        issue = "Druck oder Zuordnung unklar. Verbrauch je Rolle prüfen."
+    elif e.kind != "Druck" and len(e.lines) != 1:
+        raise HTTPException(400, "Genau eine Rolle auswählen.")
+    else:
+        for line in e.lines:
+            r = db.execute("SELECT * FROM rolls WHERE id=? AND archived=0", (line.roll,)).fetchone()
+            if not r or line.amount is None:
+                issue = "Rolle oder Menge fehlt."
+                break
+            before = r["net"]
+            cost = None
+            if e.kind in ("Druck", "Verbrauch"):
+                if before is None or before < line.amount or not line.amount:
+                    issue = "Bestand unbekannt, zu klein oder Menge null."
                     break
-                before = r["net"]
-                cost = None
-                if e.kind in ("Druck", "Verbrauch"):
-                    if before is None or before < line.amount or not line.amount:
-                        issue = "Bestand unbekannt, zu klein oder Menge null."
-                        break
-                    after = before - line.amount
-                    if r["initial"] and r["price"] is not None:
-                        cost = round(r["price"] * line.amount / r["initial"])
-                else:
-                    after = scale_net(line.amount, e.kind == "Waage" and e.gross, r["tare"])
-                    if after is None:
-                        issue = "Leergewicht fehlt oder übersteigt Bruttogewicht."
-                        break
-                changes.append((line.roll, None if before is None else after-before, after, cost))
-        db.execute("INSERT INTO events(id,kind,title,result,payload,issue) VALUES(?,?,?,?,?,?)",
-                   (e.id, e.kind, e.title, e.result, payload, issue))
-        if not issue:
-            for rid, delta, balance, cost in changes:
-                db.execute("UPDATE rolls SET net=?, version=version+1 WHERE id=?", (balance, rid))
-                record(db, e.id, rid, delta, balance, cost)
-            if e.resolves:
-                db.execute("UPDATE events SET resolved=1 WHERE id=? AND issue IS NOT NULL", (e.resolves,))
-            check_scale_capacity(db)
-        return dict(issue=issue)
+                after = before - line.amount
+                if r["initial"] and r["price"] is not None:
+                    cost = round(r["price"] * line.amount / r["initial"])
+            else:
+                after = scale_net(line.amount, e.kind == "Waage" and e.gross, r["tare"])
+                if after is None:
+                    issue = "Leergewicht fehlt oder übersteigt Bruttogewicht."
+                    break
+            changes.append((line.roll, None if before is None else after-before, after, cost))
+    db.execute("INSERT INTO events(id,kind,title,result,payload,issue) VALUES(?,?,?,?,?,?)",
+               (e.id, e.kind, e.title, e.result, payload, issue))
+    if not issue:
+        for rid, delta, balance, cost in changes:
+            db.execute("UPDATE rolls SET net=?, version=version+1 WHERE id=?", (balance, rid))
+            record(db, e.id, rid, delta, balance, cost)
+        if e.resolves:
+            db.execute("UPDATE events SET resolved=1 WHERE id=? AND issue IS NOT NULL", (e.resolves,))
+        check_scale_capacity(db)
+    return dict(issue=issue)
 
 
 @app.get("/api/state")
@@ -643,8 +660,8 @@ def state(since: str | None = None):
             events[r["event"]]["lines"].append(dict(r))
         for event in events.values():
             event["payload"] = json.loads(event["payload"] or "{}")
-        printers = [dict(p, report=json.loads(p["report"] or "{}")) for p in db.execute(
-            "SELECT id,name,model,firmware,feed,ip,serial,checked,report,error FROM printers ORDER BY name")]
+        printers = [{**dict(p), "mapping":json.loads(p["mapping"]), "report":json.loads(p["report"] or "{}")} for p in db.execute(
+            "SELECT id,name,model,firmware,feed,ip,serial,checked,report,error,monitor,mapping,map_version,active_job IS NOT NULL AS printing FROM printers ORDER BY name")]
         return dict(revision=revision, rolls=rolls, trash=trash, events=list(events.values()), printers=printers,
                     catalog=scale_store.choices(db))
 
@@ -658,6 +675,160 @@ def printer_cipher():
 
 
 link = scales.Link(database,printer_cipher)
+
+
+def finish_job(db,row,job,state,session,status):
+    label=(row["name"]+" · "+(job["name"] or "Druck"))[:120]
+    outcome={"FINISH":"Fertig","FAILED":"Fehler"}.get(status,"Abbruch")
+    lines,issue=(printer_watch.usage(db,job,state,session) if status=="FINISH"
+                 else ([],"Druck abgebrochen oder fehlgeschlagen. Verbrauch prüfen."))
+    if lines:
+        event=Event(id=job["id"],kind="Druck",title=label,lines=lines)
+        db.execute("SAVEPOINT consumption")
+        try:
+            book_in_db(db,event,"Slicer" if job["settings"].get("grams") else "AMS")
+        except HTTPException as error:
+            db.execute("ROLLBACK TO consumption")
+            issue=error.detail
+        finally:
+            db.execute("RELEASE consumption")
+    if issue:
+        db.execute("""INSERT INTO events(id,kind,title,result,payload,issue)
+                     VALUES(?,'Druck',?,?,?,?)""",
+                   (job["id"],label,outcome,json.dumps(dict(source="MQTT",lines=[])),issue))
+
+
+def track_print(profile,state,previous,session):
+    status=state.get("gcode_state")
+    active=status in ("RUNNING","PAUSE","PAUSED")
+    if not active and status not in ("FINISH","FAILED","IDLE","CANCELLED","CANCELED"):
+        return
+    before=previous or {}
+    if all(before.get(k)==state.get(k) for k in ("gcode_state","subtask_id","subtask_name","gcode_file","current","slots")):
+        return
+    with database(True) as db:
+        row=db.execute("SELECT * FROM printers WHERE id=? AND monitor=1 AND revision=?",
+                       (profile["id"],profile["revision"])).fetchone()
+        if not row:
+            return
+        job=json.loads(row["active_job"] or "null")
+        if active:
+            if job and job["task"] and state.get("subtask_id") and job["task"]!=state["subtask_id"]:
+                finish_job(db,row,job,state,session,"CANCELLED")
+                job=None
+            if not job:
+                complete=status=="RUNNING" and before.get("gcode_state") in ("IDLE","PREPARE","FINISH","FAILED")
+                job=printer_watch.start_job(db,row,state,session,complete)
+            printer_watch.observe(job,state)
+        elif job:
+            printer_watch.observe(job,state)
+            finish_job(db,row,job,state,session,status)
+            job=None
+        encoded=json.dumps(job) if job else None
+        if encoded!=row["active_job"]:
+            db.execute("UPDATE printers SET active_job=? WHERE id=?",(encoded,row["id"]))
+
+
+streams=printer_watch.Streams(database,printer_cipher,track_print)
+discovery=printer_discovery.Discovery()
+
+
+@app.post("/api/printers/discovery")
+def start_printer_search():
+    return discovery.start()
+
+
+@app.get("/api/printers/discovery")
+def found_printers():
+    return discovery.status()
+
+
+@app.get("/api/printers/live")
+def live_printers():
+    return streams.status()
+
+
+SLOT_PATTERN = r"ext[01]|(?:[0-9]|[1-9][0-9]|1[0-3][0-9]|14[0-3]):[0-3]"
+
+
+def check_assignment(db,pid,revision,ids):
+    row=get_printer(db,pid)
+    manual_state=json.loads(row["report"] or "{}").get("gcode_state") if not row["monitor"] else None
+    if manual_state in ("PREPARE","RUNNING","PAUSE","PAUSED"):
+        raise HTTPException(409,"Letzte Meldung zeigt einen laufenden Druck. Bitte nach Druckende den Status abrufen.")
+    if row["active_job"] or revision!=row["map_version"]:
+        raise HTTPException(409,"Druck läuft oder Zuordnung geändert. Bitte die Übersicht prüfen.")
+    if any(not db.execute("SELECT 1 FROM rolls WHERE id=? AND archived=0",(rid,)).fetchone()
+           for rid in ids):
+        raise HTTPException(409,"Eine Spule ist nicht mehr aktiv.")
+    for other in db.execute("SELECT name,mapping FROM printers WHERE id<>?",(pid,)):
+        if ids.intersection(json.loads(other["mapping"]).get("slots",{}).values()):
+            raise HTTPException(409,f'Bitte zuerst die Zuordnung bei {other["name"]} lösen.')
+    return row
+
+
+class SlotChange(BaseModel):
+    revision:int
+    slot:str
+    roll:int|None=Field(...,gt=0,lt=2**63)
+    nfc:str|None=Field(None,min_length=1,max_length=120)
+
+
+@app.put("/api/printers/{pid}/slot")
+def change_slot(pid:int,data:SlotChange):
+    key=data.slot
+    if not re.fullmatch(SLOT_PATTERN,key):
+        raise HTTPException(422,"Ungültiges Fach.")
+    live=streams.status().get(pid,{}).get("report",{}).get("slots",{})
+    with database(True) as db:
+        rid=data.roll
+        if data.nfc is not None:
+            if rid is not None:
+                raise HTTPException(422,"Entweder Spulennummer oder NFC-Kennung angeben.")
+            found=db.execute("SELECT id FROM rolls WHERE nfc=? AND archived=0",(data.nfc,)).fetchone()
+            if not found:
+                raise HTTPException(404,"Keine aktive Spule für diesen NFC-Tag. Bitte einen anderen Tag scannen.")
+            rid=found["id"]
+        row=check_assignment(db,pid,data.revision,{rid} if rid else set())
+        settings=json.loads(row["mapping"])
+        slots=settings.setdefault("slots",{})
+        tags=settings.setdefault("tags",{})
+        affected={key}|{k for k,assigned in slots.items() if assigned==rid}
+        if affected.intersection(settings.get("grams",{})):
+            raise HTTPException(409,"Bitte zuerst den Slicer-Plan unter „Spulen zuordnen“ anpassen.")
+        for k in affected:
+            slots.pop(k,None)
+            tags.pop(k,None)
+        if rid:
+            slots[key]=rid
+            tag=(live if row["monitor"] else json.loads(row["report"] or "{}").get("slots",{})).get(key,{}).get("tag")
+            if tag:
+                tags[key]=tag
+        db.execute("UPDATE printers SET mapping=?,map_version=map_version+1 WHERE id=?",
+                   (json.dumps(settings),pid))
+    return {"roll":rid} if data.nfc is not None else True
+
+
+@app.put("/api/printers/{pid}/mapping")
+def map_printer(pid:int,data:printer_watch.Mapping):
+    slots=data.slots
+    if (len(set(slots.values()))!=len(slots) or
+        any(not re.fullmatch(SLOT_PATTERN,k)
+            or not 0<rid<2**63 for k,rid in slots.items())):
+        raise HTTPException(422,"Jede aktive Spule nur einem gültigen Fach zuordnen.")
+    if (not data.grams.keys()<=slots.keys() or any(g<1 or g>1000000 for g in data.grams.values())
+            or bool(data.grams)!=bool(data.title.strip())):
+        raise HTTPException(422,"Für den Slicer-Plan Drucknamen und Gramm je zugeordnetem Fach angeben.")
+    live=streams.status().get(pid,{}).get("report",{}).get("slots",{})
+    with database(True) as db:
+        row=check_assignment(db,pid,data.revision,set(slots.values()))
+        if not row["monitor"]:
+            live=json.loads(row["report"] or "{}").get("slots",{})
+        tags={k:live[k]["tag"] for k in slots if k in live and live[k].get("tag")}
+        settings=dict(slots=slots,estimate=data.estimate,title=data.title.strip(),grams=data.grams,tags=tags)
+        db.execute("UPDATE printers SET mapping=?,map_version=map_version+1 WHERE id=?",
+                   (json.dumps(settings),pid))
+    return True
 
 
 @app.get("/api/scales/inventory")
@@ -689,6 +860,8 @@ def get_printer(db, pid):
 def printer_status(pid: int):
     with database() as db:
         row = get_printer(db, pid)
+        if row["monitor"]:
+            raise HTTPException(409,"Live-Überwachung ist aktiv.")
         try:
             code = printer_cipher().decrypt(row["secret"]).decode()
         except InvalidToken:
@@ -708,12 +881,22 @@ def printer_status(pid: int):
     return dict(id=pid, error=error, report=report)
 
 
+@app.post("/api/printers/identify")
+def identify_printer(address: bambu.PrinterAddress):
+    try:
+        return bambu.identify(address)
+    except bambu.ConnectionFailure as err:
+        raise HTTPException(422,str(err)) from err
+
+
 def save_printer(data, pid=None):
     serial, ip = data.serial.upper(), str(data.ip)
     with database(True) as db:
         old = get_printer(db, pid) if pid is not None else None
         if old and serial != old["serial"]:
             raise HTTPException(409, "Andere Seriennummer bitte als neuen Drucker anlegen.")
+        if old and old["fingerprint"] and data.detected_pin and old["fingerprint"]!=data.detected_pin:
+            raise HTTPException(409,"Zertifikat geändert. Geräteidentität und IP prüfen.")
         if data.code:
             raw = data.code.get_secret_value().strip()
             if not (8 <= len(raw) <= 64 and raw.isascii() and raw.isalnum()):
@@ -723,18 +906,22 @@ def save_printer(data, pid=None):
             secret = old["secret"]
         else:
             raise HTTPException(422, "LAN-Zugangscode für diese Adresse eingeben.")
-        values = (data.name, data.model, data.firmware, data.feed, ip, serial, secret)
+        values = (data.name, data.model, data.firmware, data.feed, ip, serial, secret, data.monitor)
         try:
             if old:
+                if old["active_job"] and not data.monitor:
+                    finish_job(db,old,json.loads(old["active_job"]),{},None,"CANCELLED")
+                    db.execute("UPDATE printers SET active_job=NULL WHERE id=?",(pid,))
                 db.execute("""UPDATE printers SET name=?,model=?,firmware=?,feed=?,ip=?,serial=?,
-                    secret=?,checked=NULL,report=NULL,error=NULL,revision=revision+1 WHERE id=?""",
-                    (*values, pid))
+                    secret=?,monitor=?,fingerprint=COALESCE(fingerprint,?),checked=NULL,report=NULL,error=NULL,revision=revision+1 WHERE id=?""",
+                    (*values,data.detected_pin,pid))
             else:
-                pid = db.execute("""INSERT INTO printers(name,model,firmware,feed,ip,serial,secret)
-                    VALUES(?,?,?,?,?,?,?)""", values).lastrowid
+                pid = db.execute("""INSERT INTO printers(name,model,firmware,feed,ip,serial,secret,monitor,fingerprint)
+                    VALUES(?,?,?,?,?,?,?,?,?)""", (*values,data.detected_pin)).lastrowid
         except sqlite3.IntegrityError:
             raise HTTPException(409, "Seriennummer oder IP-Adresse ist bereits eingerichtet.")
-    return printer_status(pid) if data.test else dict(id=pid)
+    streams.restart(pid)
+    return printer_status(pid) if data.test and not data.monitor else dict(id=pid)
 
 
 @app.post("/api/printers")
@@ -750,8 +937,11 @@ def edit_printer(pid: int, data: bambu.Printer):
 @app.delete("/api/printers/{pid}")
 def delete_printer(pid: int):
     with database(True) as db:
-        get_printer(db, pid)
+        row=get_printer(db, pid)
+        if row["active_job"]:
+            finish_job(db,row,json.loads(row["active_job"]),{},None,"CANCELLED")
         db.execute("DELETE FROM printers WHERE id=?", (pid,))
+    streams.restart(pid)
     return True
 
 

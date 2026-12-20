@@ -1,5 +1,49 @@
 # Versionsverlauf von Spulenwerk
 
+## 1.12.0
+
+- Zwei Spulen nebeneinander auf dem Handy. Kennzahlen und Filter lassen sich getrennt einklappen. Das Gerät merkt sich die Ansicht.
+- Der AMS-Fachdialog zeigt links Hersteller, Farbe und passende Spulen, rechts die gefilterte Auswahl und die Fachbelegung. Ziehen funktioniert in beide Richtungen.
+- NFC-Scans im geöffneten Fachdialog ordnen die aktive Spule direkt zu. Unbekannte oder archivierte Tags ändern die Belegung nicht.
+
+## 1.11.3
+
+- Reparaturmodus und Portprüfung aus dem Installationsskript entfernt. Die Versionsabfrage liest die installierte Datei direkt im Container.
+- Der Waagendienst startet einmal beim Serverstart. Bei einem Konflikt bleibt die Weboberfläche verfügbar.
+
+## 1.11.2
+
+- Ein belegter TCP-Port 8443 blockiert den Start der Weboberfläche nicht mehr. Der Waagendienst meldet den Konflikt unter Geräte und versucht den Start alle 30 Sekunden erneut.
+- Der Installer kann ältere Installationen mit diesem Startfehler über `--repair` ohne Waagendienst starten. Nach Freigabe des Ports aktiviert `--enable-scales` den Dienst wieder.
+
+## 1.11.1
+
+- Das Spulenwerk-Symbol erscheint im Browser-Tab.
+- Pro Drucker stehen bis zu vier AMS-HT-Einheiten nebeneinander. Weitere Einheiten folgen in der nächsten Zeile.
+
+## 1.11.0
+
+- Eigener AMS-Reiter mit farbigen Fächern je Drucker, AMS HT und externen Spulen.
+- Aktive Rollen suchen und per Drag-and-drop oder Antippen zuordnen. Über das Stiftsymbol lassen sich Zuordnungen bearbeiten oder lösen.
+- Schutz vor Doppelbelegung, laufenden Drucken und versehentlichen Änderungen an Fächern mit geplantem Verbrauch.
+
+## 1.10.0
+
+- Automatische Suche nach Bambu-Druckern beim Einrichten und Bearbeiten eines Profils. Der Server empfängt 45 Sekunden lang lokale Geräteankündigungen über UDP.
+- Übernahme von Name, Modell, IP und Seriennummer nach Auswahl. Abgleich mit dem TLS-Zertifikat vor der MQTT-Anmeldung.
+- Manuelle Einrichtung und gespeicherte Druckerprofile bleiben verfügbar.
+
+## 1.9.1
+
+- Der Druckerassistent kann die Seriennummer über das TLS-Zertifikat der angegebenen Drucker-IP auslesen. Die Erkennung sendet keinen LAN-Zugangscode.
+- Bei erfolgreicher Erkennung prüft Spulenwerk das gemerkte Zertifikat bereits vor der ersten MQTT-Anmeldung. Eine manuelle Eingabe bleibt möglich.
+
+## 1.9.0
+
+- Optionale parallele Live-Überwachung mit MQTT/TLS, automatischem Wiederverbinden und ausschließlich lesendem Druckerzugriff.
+- Druckstatus, Restzeit, Temperaturen, AMS-Fächer und externe Spulen im Gerätebereich.
+- Spulen je Drucker zuordnen, einmalige Slicer-Mengen oder optionale AMS-Schätzungen buchen und unklare Abschlüsse in der Historie prüfen.
+
 ## 1.8.1
 
 - Die Webansicht zeigt Gewichte einschließlich Nettogesamtbestand und Live-Wägungen in ganzen Gramm. Die Summe wird erst nach dem Addieren gerundet.

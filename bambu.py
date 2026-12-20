@@ -1,27 +1,23 @@
-"""Read-only, short-lived Bambu LAN MQTT connection."""
+"""Read-only LAN MQTT. Subscribe exclusively to the printer's report topic."""
 import hashlib
 import json
+import re
+import socket
 import ssl
 import time
 from ipaddress import IPv4Address, IPv4Network
 from typing import Literal
 
 import paho.mqtt.client as mqtt
+from cryptography import x509
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 LAN = tuple(map(IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 
 
-class Printer(BaseModel):
+class PrinterAddress(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-    name: str = Field(min_length=1, max_length=70)
-    model: str = Field(min_length=1, max_length=50)
-    firmware: str = Field(default="", max_length=50)
-    feed: Literal["Extern", "AMS", "AMS Lite", "AMS 2 Pro", "AMS HT", "Kombiniert"]
     ip: IPv4Address
-    serial: str = Field(pattern=r"^[a-zA-Z0-9]{6,32}$")
-    code: SecretStr | None = None
-    test: bool = True
 
     @field_validator("ip")
     @classmethod
@@ -31,20 +27,56 @@ class Printer(BaseModel):
         return value
 
 
+class Printer(PrinterAddress):
+    name: str = Field(min_length=1, max_length=70)
+    model: str = Field(min_length=1, max_length=50)
+    firmware: str = Field(default="", max_length=50)
+    feed: Literal["Extern", "AMS", "AMS Lite", "AMS 2 Pro", "AMS HT", "Kombiniert"]
+    serial: str = Field(pattern=r"^[a-zA-Z0-9]{6,32}$")
+    detected_pin: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    code: SecretStr | None = None
+    test: bool = True
+    monitor: bool = False
+
 class ConnectionFailure(Exception):
     pass
 
 
-def read_status(ip, serial, code, pin):
+def device_tls():
+    # First contact uses trust on first use. Check the stored pin before CONNECT.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return context
+
+
+def identify(address: PrinterAddress):
+    """Read the certificate of the selected LAN host without sending MQTT credentials."""
+    ip = str(address.ip)
+    try:
+        with socket.create_connection((ip,8883),timeout=4) as raw:
+            with device_tls().wrap_socket(raw,server_hostname=ip) as tls:
+                der = tls.getpeercert(binary_form=True)
+    except OSError as exc:
+        raise ConnectionFailure("Drucker nicht erreichbar. IP und Port 8883 prüfen oder Seriennummer eingeben.") from exc
+    try:
+        cert = x509.load_der_x509_certificate(der)
+        names = cert.subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME)
+        if len(names)==1:
+            match = re.fullmatch(r"([A-Z0-9]{6,32})(?:\.BAMBULAB\.COM)?",names[0].value.upper())
+            if match and any(c.isdigit() for c in match[1]):
+                return dict(serial=match[1],detected_pin=hashlib.sha256(der).hexdigest())
+    except ValueError:
+        pass
+    raise ConnectionFailure("Keine eindeutige Seriennummer im Zertifikat. Bitte manuell eingeben.")
+
+
+def read_status(ip, serial, code, pin, *, stop=None, receive=None):
     topic = f"device/{serial}/report"
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, reconnect_on_failure=False)
     client.connect_timeout = 4
     client.username_pw_set("bblp", code)
-    # Device certificates are local. Pin the first authenticated connection.
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
-    client.tls_set_context(context)
+    client.tls_set_context(device_tls())
     result = {}
     subscribed = False
     failure = None
@@ -70,9 +102,11 @@ def read_status(ip, serial, code, pin):
             failure = "Statuskanal abgelehnt. Seriennummer und Zugriffsrechte prüfen."
         else:
             subscribed = True
+            if receive:
+                receive({},fingerprint)
 
     def message(client, userdata, msg):
-        if msg.topic != topic:
+        if msg.topic != topic or msg.retain or len(msg.payload)>1048576:
             return
         try:
             data = json.loads(msg.payload)
@@ -82,10 +116,11 @@ def read_status(ip, serial, code, pin):
         if not isinstance(report, dict) or not report:
             return
         result["received"] = True
-        for key in ("gcode_state", "subtask_name", "mc_percent", "nozzle_temper", "bed_temper"):
-            value = report.get(key)
-            if isinstance(value, (str, int, float)):
-                result[key] = str(value)[:100]
+        if receive:
+            receive(report,fingerprint)
+        else:
+            import printer_watch
+            printer_watch.merge(result,report)
 
     client.on_socket_open = opened
     client.on_connect = connected
@@ -94,13 +129,15 @@ def read_status(ip, serial, code, pin):
     try:
         client.connect(ip, 8883, keepalive=20)
         deadline = time.monotonic() + 7
-        while time.monotonic() < deadline:
+        while (receive and subscribed) or time.monotonic() < deadline:
+            if stop and stop.is_set():
+                break
             rc = client.loop(timeout=0.3)
             if failure:
                 raise ConnectionFailure(failure)
             if rc != mqtt.MQTT_ERR_SUCCESS:
                 raise ConnectionFailure("MQTT-Verbindung unterbrochen. LAN-Zugriff prüfen.")
-            if subscribed and "gcode_state" in result:
+            if not receive and subscribed and "gcode_state" in result:
                 break
         if not subscribed:
             raise ConnectionFailure("Keine MQTT-Bestätigung. Lokalen Zugriff prüfen.")

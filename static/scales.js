@@ -25,13 +25,13 @@ function scalePanel(panel){
     if(!panel.isConnected)return
     if(!busy)try{
       const data=await api('scales')
-      updateScales(data.devices)
+      updateScales(data.enabled?data.devices:[])
       start.disabled=!data.enabled||data.seconds>0
       const stats=data.stats
       panel.querySelector('#capacity').textContent=stats?
         stats.count+' Rollen · '+stats.size+' / '+stats.limit+' Bytes'+(stats.size>stats.limit?' · Bestand zu groß':''):
         'Ungültige NFC-Daten. Bitte Namen und Kennungen prüfen.'
-      info.textContent=!data.enabled?'Waagendienst inaktiv. Mit Start-Spulenwerk.bat starten.':
+      info.textContent=!data.enabled?(data.problem||'Waagendienst deaktiviert. Zum Aktivieren SCALES=1 setzen und Spulenwerk neu starten.'):
         data.seconds?'Suche im LAN · noch '+data.seconds+' Sekunden':result
       for(const form of [...near.children]){
         if(!data.candidates.some(c=>form.id==='fp'+c.fingerprint))form.remove()

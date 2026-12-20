@@ -41,15 +41,42 @@ function openTag(id){
   $('#editor').insertAdjacentHTML('afterbegin','<p>Neue NFC-Kennung erkannt. Ergänze die Rollendaten und speichere die Rolle.</p>')
  }
 }
+function bindAmsTag(assign){
+ const target=$('#amsNfc'),button=$('#amsRead')
+ target.onscan=id=>validTag(id)?assign(id):notice('Ungültige NFC-Kennung.')
+ if(!button)return
+ const abort=new AbortController()
+ modal.addEventListener('close',()=>abort.abort(),{once:true})
+ button.onclick=async()=>{
+  button.disabled=true
+  try{
+   const reader=new NDEFReader()
+   reader.onreading=event=>{
+    if(!modal.open||!target.isConnected||abort.signal.aborted)return
+    try{target.onscan(eventTag(event))}catch(err){notice(err.message)}
+   }
+   reader.onreadingerror=()=>notice('Tag nicht lesbar. Bitte erneut scannen.')
+   await reader.scan({signal:abort.signal})
+   button.textContent='Bereit für NFC-Tag …'
+  }catch(err){
+   if(!abort.signal.aborted){button.disabled=false;notice('NFC-Zugriff fehlgeschlagen. '+err.message)}
+  }
+ }
+}
 function handleTagLink(){
  if(!revision||!location.hash.startsWith('#nfc='))return
  let id
  try{id=tagFromUrl(location.href)}catch{}
  history.replaceState(null,'',location.pathname+location.search)
+ if(modal.open&&$('#amsNfc'))return $('#amsNfc').onscan(id)
  if(modal.open&&!confirm('Aktuellen Dialog schließen und gescannte Rolle öffnen?'))return
  openTag(id)
 }
-window.addEventListener('hashchange',()=>{if(revision&&location.hash.startsWith('#nfc='))refresh()})
+window.addEventListener('hashchange',()=>{
+ if(!revision||!location.hash.startsWith('#nfc='))return
+ if(modal.open&&$('#amsNfc'))handleTagLink()
+ else refresh()
+})
 const canScan=()=>window.isSecureContext&&'NDEFReader' in window
 function nfcMenu(id){
  if(!id && navigator.userAgent.includes('SpulenwerkNFC/')){
