@@ -1,5 +1,12 @@
 # Versionsverlauf von Spulenwerk
 
+## 1.13.0
+
+- AMS zeigt einen ausgewählten Drucker mit Live-Status. Bei vorhandener FTPS-Druckdatei erscheinen virtuelle Verbrauchswerte je Layer, Filament und Fach. Eine manuelle Zuordnung für den laufenden Auftrag ist möglich.
+- Material, Farbe und Hersteller lassen sich im aktiven Bestand kombinieren. Die Trennlinie in der AMS-Ansicht und im Fachdialog ist verschiebbar.
+- Prüffälle lassen sich zurückstellen, wieder öffnen oder ohne Bestandsänderung abschließen.
+- Die obere Navigation enthält Bestand und AMS. Das Dropdown-Menü zeigt Symbole und enthält die Historie unter Einstellungen.
+
 ## 1.12.1
 
 - Die Hauptnavigation zeigt Bestand, AMS und Historie. Unter Menü → Einstellungen findest du Geräte, Daten, Spulentypen und ebenfalls die Historie. Papierkorb und Abmelden sind direkt im Menü erreichbar.

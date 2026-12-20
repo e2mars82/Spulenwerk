@@ -1,8 +1,8 @@
 # Spulenwerk
 
-**Lokale Filamentverwaltung für den 3D-Druck · Version 1.12.1**
+**Lokale Filamentverwaltung für den 3D-Druck · Version 1.13.0**
 
-Oben wechselst du zwischen **Bestand**, **AMS** und **Historie**. Unter **Menü → Einstellungen** findest du Geräte, Daten, Spulentypen und die Historie. **Papierkorb** und **Abmelden** stehen direkt im Menü.
+Oben wechselst du zwischen **Bestand** und **AMS**. Unter **Menü → Einstellungen** findest du Geräte, Daten, Spulen, Spulentypen und die Historie. **Papierkorb** und **Abmelden** stehen direkt im Menü.
 
 [Aktuelle Filamentverwaltung.zip herunterladen](https://github.com/e2mars82/Spulenwerk/releases/latest/download/Filamentverwaltung.zip) · [Alle Versionen](https://github.com/e2mars82/Spulenwerk/releases)
 
@@ -25,7 +25,11 @@ Der Server läuft mit Docker oder direkt unter Windows. Du kannst sofort mit dem
 
 Unter **Geräte → Drucker einrichten** startet automatisch eine 45 Sekunden lange Suche nach Geräteankündigungen im Heimnetz. Den gewünschten Drucker auswählen, die angezeigte IP und Seriennummer am Gerät prüfen und den LAN-Code für die MQTT-Anmeldung eintragen. Die Suche selbst braucht keinen Code. Bleibt die Liste leer, kannst du die IP manuell eingeben und **Seriennummer erkennen** wählen. Unter **Bearbeiten** kannst du eine geänderte IP für ein vorhandenes Profil übernehmen.
 
-Im dritten Schritt **Live-Überwachung automatisch starten** wählen. Bambu Cloud kann aktiv bleiben, sofern die Firmware lokales MQTT im Cloud-Betrieb zulässt. Spulenwerk sendet keine Druckerbefehle.
+Im dritten Schritt **Live-Überwachung automatisch starten** wählen. Bambu Cloud kann aktiv bleiben, sofern die Firmware lokale Verbindungen zulässt. Spulenwerk sendet keine Druckerbefehle. Es liest den Status per MQTT und die aktuelle Druckdatei per FTPS.
+
+Unter **AMS** den Drucker auswählen. Bei eindeutig erkannter Druckdatei erscheinen Gesamtplan, virtueller Verbrauch und aktuelle Layer-Menge je Filament. **Layer und Fächer** zeigt einzelne Schichten und erlaubt die Zuordnung der Slicer-Filamente zu AMS-Fächern für diesen Auftrag. Die Vorschau verändert kein Spulengewicht.
+
+Offene Prüffälle kannst du überspringen, in der Historie wieder aufnehmen oder ohne Buchung abschließen.
 
 Unter **Spulen zuordnen** kannst du für den nächsten Druck Slicer-Mengen eintragen oder die AMS-Schätzung aktivieren. Nach erfolgreichem Druck bucht Spulenwerk nur eindeutig zugeordnete Mengen ab. Unklare Abschlüsse landen als Prüffälle in der Historie. Einzelheiten und Grenzen stehen im [Handbuch](HANDBUCH.md).
 

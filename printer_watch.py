@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field
 import bambu
+from layer_watch import Layers, slot
 
 
 class Mapping(BaseModel):
@@ -49,10 +50,23 @@ def tray_data(t):
 
 def merge(state, msg):
     """Keep only display and accounting fields. Omitted delta fields stay intact."""
-    if msg.get("gcode_state") in ("PREPARE","RUNNING") and state.get("gcode_state") in (
-            "IDLE","FINISH","FAILED","CANCELLED","CANCELED"):
-        for key in ("subtask_name","subtask_id","gcode_file","mc_percent","mc_remaining_time"):
+    if (msg.get("gcode_state") in ("PREPARE","RUNNING") and state.get("gcode_state") in (
+            "IDLE","FINISH","FAILED","CANCELLED","CANCELED")) or (
+            msg.get("subtask_id") and state.get("subtask_id") and str(msg["subtask_id"])!=state["subtask_id"]):
+        for key in ("subtask_name","subtask_id","gcode_file","mc_percent","mc_remaining_time",
+                    "layer_num","total_layer_num","ams_mapping"):
             state.pop(key,None)
+    for k in ("layer_num","total_layer_num"):
+        if (value:=integer(msg.get(k),100000)) is not None:
+            state[k]=value
+    mapping=msg.get("ams_mapping")
+    if isinstance(mapping,str) and len(mapping)<1024 and re.fullmatch(r"\[[\d,\s-]*\]",mapping):
+        try:
+            mapping=json.loads(mapping)
+        except ValueError:
+            pass
+    if isinstance(mapping,list):
+        state["ams_mapping"]=[integer(v) for v in mapping[:64]]
     for k in ("gcode_state","subtask_name","subtask_id","mc_percent","mc_remaining_time",
               "nozzle_temper","bed_temper","gcode_file"):
         value=msg.get(k)
@@ -63,7 +77,7 @@ def merge(state, msg):
     if isinstance(ams,dict):
         if "tray_now" in ams:
             n=integer(ams["tray_now"])
-            state["current"]=("ext0" if n==254 else f"{n//4}:{n%4}" if n is not None and n<128 else "")
+            state["current"]=(slot(n) or "") if n!=255 else ""
         units=ams.get("ams")
         if isinstance(units,list):
             if not units:
@@ -193,6 +207,7 @@ class Streams:
         self.database,self.cipher,self.track=database,cipher,track
         self.lock=threading.RLock()
         self.workers={}
+        self.layers={}
         self.live={}
         self.running=False
 
@@ -208,6 +223,8 @@ class Streams:
             old=self.workers.pop(pid,None)
             if old:
                 old[0].set()
+            if pid in self.layers:
+                self.layers.pop(pid).stop()
             self.live.pop(pid,None)
             if not self.running:
                 return
@@ -216,7 +233,8 @@ class Streams:
             if not row:
                 return
             stop=threading.Event()
-            worker=threading.Thread(target=self.run,args=(dict(row),stop),daemon=True)
+            self.layers[pid]=Layers()
+            worker=threading.Thread(target=self.run,args=(dict(row),stop,self.layers[pid]),daemon=True)
             self.workers[pid]=(stop,worker)
             worker.start()
 
@@ -227,15 +245,22 @@ class Streams:
             for stop,_ in threads:
                 stop.set()
             self.workers.clear()
+            for layers in self.layers.values():
+                layers.stop()
+            self.layers.clear()
             self.live.clear()
         for _,worker in threads:
             worker.join(timeout=1)
 
     def status(self):
         with self.lock:
-            return copy.deepcopy(self.live)
+            data=copy.deepcopy(self.live)
+            for pid,item in data.items():
+                if item.get("online") and pid in self.layers:
+                    item["consumption"]=self.layers[pid].snapshot()
+            return data
 
-    def run(self,row,stop):
+    def run(self,row,stop,layers):
         pid=row["id"]
         delay=3
         def display(**values):
@@ -264,6 +289,8 @@ class Streams:
                 merge(state,msg)
                 if state!=previous:
                     self.track(row,state,previous,session)
+                    if row.get("fingerprint") and not stop.is_set():
+                        layers.observe(row,code,state)
                     previous=copy.deepcopy(state)
                 display(online=True,report=previous,checked=datetime.now(timezone.utc).isoformat())
             try:

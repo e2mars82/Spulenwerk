@@ -102,6 +102,7 @@ function mapSlots(p){
 async function printerAction(action,id,button){
  const p=printers.find(x=>x.id==id)
  if(action==='printer-map')return mapSlots(p)
+ if(action==='printer-layers')return layerDialog(p)
  if(action==='printer-new'||action==='printer-edit')return printerWizard(p)
  if(action==='printer-remove')return show('Drucker entfernen?',`<p>${esc(p.name)} und den gespeicherten LAN-Code aus Spulenwerk entfernen? Der Drucker selbst bleibt unverändert.</p>${btn('printer-delete:'+id,'Jetzt entfernen','warn')}`)
  const remove=action==='printer-delete'
@@ -173,7 +174,7 @@ function printerWizard(p){
  <section><h3>Angaben bestätigen</h3><article id="summary"></article>
  <p>Vergleiche IP und Seriennummer mit deinem Drucker. Bei der Erkennung merkt sich Spulenwerk das Zertifikat, bei manueller Eingabe ab der ersten erfolgreichen Anmeldung.</p>
  <label><input name="monitor" type="checkbox" ${p?.monitor?'checked':''}> Live-Überwachung automatisch starten</label>
- <p>LAN-Only deaktiviert lassen, damit Bambu Cloud und Handy verbunden bleiben. Spulenwerk hört nur den MQTT-Statuskanal auf Port 8883 ab. Der lokale Zugriff hängt von der Firmware ab.</p>
+ <p>Spulenwerk liest den Status per MQTT (8883) und lädt während des Drucks die Druckdatei per FTPS (990) zur virtuellen Layeranalyse. Der lokale Zugriff hängt von der Firmware ab.</p>
  <label id="once"><input name="test" type="checkbox" checked> Nach dem Speichern Verbindung testen</label>
  <p>Bei aktiver Überwachung kannst du anschließend Spulen zuordnen. Ohne eindeutige Verbrauchsdaten entsteht ein Prüffall.</p></section>
  <div class="row"><button type="button" id="back">Zurück</button><button class="primary" id="next">Weiter →</button></div></form>`)

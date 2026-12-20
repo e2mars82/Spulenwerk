@@ -1,8 +1,23 @@
 # Spulenwerk – lokale Filamentverwaltung
 
-## Navigation ab 1.12.1
+## Navigation und AMS ab 1.13.0
 
-Oben stehen **Bestand**, **AMS** und **Historie**. Öffne rechts oben **Menü → Einstellungen**, um Geräte, Daten, Spulentypen oder die Historie aufzurufen. **Papierkorb** und **Abmelden** findest du direkt im Menü. Ein Klick außerhalb oder die Esc-Taste schließt es.
+Oben stehen **Bestand** und **AMS**. Öffne rechts oben **Menü → Einstellungen**, um Geräte, Daten, Spulen, Spulentypen oder die Historie aufzurufen. **Papierkorb** und **Abmelden** findest du direkt im Menü. Ein Klick außerhalb oder die Esc-Taste schließt es.
+
+**AMS** zeigt den ausgewählten Drucker. Die Auswahlliste zeigt auch den Druckstatus. Beim ersten Öffnen hat ein laufender Druck Vorrang. Die Auswahl und Spaltenbreiten bleiben auf dem Gerät gespeichert. Ziehe die Trennlinie, verwende die Pfeiltasten oder setze die Breite mit einem Doppelklick zurück. Auf kleinen Bildschirmen stehen die Hauptbereiche untereinander. Die aktive Spulenliste lässt sich nach Material, Farbe und Hersteller sowie per Textsuche einschränken.
+
+### Virtueller Verbrauch
+
+1. Unter **Menü → Einstellungen → Geräte** die Live-Überwachung des Druckers einschalten. Der Server benötigt lokalen MQTT-Zugriff und Zugriff auf implizites FTPS über TCP 990 und den passiven Datenkanal. Er nutzt den hinterlegten LAN-Code erst nach Abgleich mit dem MQTT-Zertifikat.
+2. Spulenwerk sucht anhand des Dateinamens oder Auftragsnamens im Hauptverzeichnis und unter `/cache`. Es liest G-Code oder eine geslicte 3MF-Datei mit eindeutig erkennbarer Druckplatte. Temporäre Dateien werden nach der Analyse geschlossen und entfernt. Das Downloadlimit liegt bei 256 MiB, die entpackte G-Code-Datei darf maximal 512 MiB groß sein. Bei fehlender eindeutiger Datei, abweichender Layerzahl oder blockiertem Zugriff erscheint ein Hinweis.
+3. **Bisher** summiert abgeschlossene Layer. **Dieser Layer** ist der Bedarf der gesamten aktuellen Schicht. **Gesamtplan** umfasst den ganzen Auftrag. Nach Abschluss zählt auch der letzte Layer. Kleine Mengen unter einem Gramm erscheinen in Milligramm. Die Anzeige folgt den gemeldeten Layerwechseln und holt übersprungene Meldungen über die kumulierten Werte nach.
+4. **Layer und Fächer** zeigt Verbrauch und Durchschnitt bis zu einer beliebigen Schicht. T0, T1 usw. sind Filamente des Slicers. Fehlt die Zuordnung des Druckers, kann Spulenwerk bei nur einem Filament das aktive Fach verwenden. Mehrdeutige Zuordnungen hier manuell setzen. Diese Auswahl gilt nur für die Vorschau dieses Auftrags und liegt im Arbeitsspeicher.
+
+Die Berechnung verteilt das vom Slicer angegebene Filamentgewicht anhand der Extrusionswege. Sie berücksichtigt Werkzeugwechsel, Rückzüge, relative und absolute Extrusion sowie Positionsrücksetzungen. Ohne Gewichtsangabe dienen Durchmesser und Dichte als Grundlage. Fehlende Angaben werden mit 1,75 mm und Materialrichtwerten ergänzt, bei unbekanntem Material mit 1,24 g/cm³. Spülvorgänge, Startsequenzen und druckerspezifische Makros können die Schätzung beeinflussen. Die Vorschau führt keine Buchung durch. Slicer-Plan und AMS-Reststand bleiben separate Buchungsoptionen.
+
+### Prüffälle
+
+**Überspringen** nimmt den Eintrag aus der offenen Liste. Unter **Menü → Einstellungen → Historie** lässt er sich erneut prüfen oder über **Zurück zu offenen Fällen** wieder aufnehmen. **Ohne Buchung abschließen** erledigt den Eintrag nach Bestätigung endgültig. In beiden Fällen bleibt das Gewicht unverändert.
 
 ## Bestand und AMS auf dem Handy ab 1.12.0
 
@@ -32,7 +47,7 @@ Die Suche empfängt nur Ankündigungen am Spulenwerk-Server. Sie benötigt keine
 
 ## Bambu Lab im Cloud-Betrieb ab 1.9.0
 
-Spulenwerk kann mehrere Drucker gleichzeitig über ihr lokales Netzwerk beobachten. Die Verbindung verwendet ausschließlich den MQTT-Statuskanal. Spulenwerk veröffentlicht keine Druckerbefehle und benötigt kein Bambu-Kontopasswort. Der LAN-Code selbst kann weitergehende Rechte haben. Den Code vertraulich behandeln. Ob der Drucker während der Cloud-Verbindung lokale Meldungen liefert, hängt von Modell und Firmware ab.
+Spulenwerk kann mehrere Drucker gleichzeitig über ihr lokales Netzwerk beobachten. Es liest den MQTT-Statuskanal und nutzt für die Layeranalyse FTPS. Spulenwerk veröffentlicht keine Druckerbefehle und benötigt kein Bambu-Kontopasswort. Der LAN-Code selbst kann weitergehende Rechte haben. Den Code vertraulich behandeln. Ob der Drucker während der Cloud-Verbindung lokale Meldungen liefert, hängt von Modell und Firmware ab.
 
 1. Vor dem Update Datenbank und `printer.key` sichern. Den Server mit demselben Datenordner oder Docker-Volume aktualisieren. Nur eine Serverinstanz verwenden.
 2. Am Drucker die Cloud-Verbindung beibehalten und **LAN Only** ausgeschaltet lassen. Für Spulenwerk ist kein Entwicklermodus vorgesehen. Den LAN-Zugangscode am Drucker ablesen. Der Server benötigt Zugriff auf TCP 8883 im Heimnetz.
@@ -284,6 +299,9 @@ Gleicher Ursprung wie die WebUI. JSON senden, Sitzungscookie behalten und bei Ä
 | DELETE /api/trash?revision=… | Papierkorb leeren, optional mit rid auf eine Spule beschränken |
 | POST /api/trash/bulk | Auswahl mit ids, revision und action (restore oder purge) verarbeiten. Bei restore optional without_tag mit den bestätigten Spulennummern |
 | POST /api/events | Buchung oder Prüffall anlegen |
+| POST /api/events/review | Prüffall zurückstellen, wieder öffnen oder ohne Buchung schließen |
+| GET /api/printers/{pid}/layer/{layer}?token=… | Virtueller Verbrauch für die gewünschte Schicht |
+| PUT /api/printers/{pid}/tools | Filamentzuordnung für die laufende Schätzung |
 | GET /api/export | Rollen-CSV |
 | GET /api/backup | SQLite-Snapshot |
 

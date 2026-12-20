@@ -8,7 +8,7 @@ function amsInk(hex){
  const [r,g,b]=rgb.map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
  return .2126*r+.7152*g+.0722*b>.18?'#101820':'#fff'
 }
-function amsSlot(p,key,report){
+function amsSlot(p,key,report,usage){
  const id=p.mapping.slots?.[key],sp=roll(id),tray=report.slots?.[key]
  const color=amsColor(tray?.color)||amsColor(sp?.color)
  const [unit,index]=key.split(':').map(Number)
@@ -16,6 +16,8 @@ function amsSlot(p,key,report){
  const material=tray?.material||sp?.material||'–'
  const locked=p.printing||p.mapping.grams?.[key]
  const info=id?`#${id} ${sp&&!sp.archived?sp.shade:'prüfen'}`:'Zuordnen'
+ const rows=usage?.rows?.filter(row=>row.slot===key)||[]
+ const sum=k=>virtualMass(rows.reduce((total,row)=>total+row[k],0))
  return `<button type="button" class="amsSlot" data-key="${key}" data-printer="${p.id}" data-version="${p.map_version}" ${locked?'disabled':''}
  title="${esc(slotLabel(key)+' · '+slotDetails(tray)+' · '+info)}">
  <span class="amsTile ${color?'':'blank'}" style="background-color:${color||'var(--bg)'};color:${amsInk(color)}">
@@ -23,28 +25,160 @@ function amsSlot(p,key,report){
  <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M4 13.8V18h4.2L20 6.2 15.8 2zM3 21h18v2H3z"/></svg></span>
  <b>${report.current===key?'● ':''}${label}</b>
  <span>${sp?`<i style="background:${amsColor(sp.color)}"></i>`:''}${esc(info)}</span>
+ ${rows.length?`<small class="vSlot">${sum('used')} von ${sum('total')}${usage.finished?'':'<br>Layer '+sum('current')}</small>`:''}
  ${p.mapping.grams?.[key]?'<small>Plan · '+p.mapping.grams[key]+' g</small>':''}</button>`
+}
+function virtualMass(mg){
+ return mg>0&&mg<1000?mg+' mg':gram(mg)
+}
+function toolMaterial(p,row){
+ const tray=liveReports[p.id]?.report?.slots?.[row.slot]
+ const spool=roll(p.mapping.slots?.[row.slot])
+ const color=amsColor(row.color)||amsColor(tray?.color)||amsColor(spool?.color)
+ const material=row.material||tray?.material||spool?.material||'Unbekannt'
+ return `${color?`<i style="background:${color}"></i>`:''}${esc(material)} · T${row.tool}`
+}
+function printUsage(p,live){
+ if(!live?.online)return ''
+ const r=live.report||{},v=live.consumption
+ const status={RUNNING:'Druck läuft',PAUSE:'Pausiert',PAUSED:'Pausiert',PREPARE:'Vorbereitung',FINISH:'Fertig',FAILED:'Fehler',IDLE:'Bereit'}[r.gcode_state]
+ if(!status)return ''
+ if(!v&&['FINISH','IDLE','FAILED'].includes(r.gcode_state))return `<p>${status}</p>`
+ const layer=v?.finished?v.count:r.layer_num,count=r.total_layer_num||v?.count
+ return `<section class="virtual"><div class="row"><strong>● ${status}</strong><b>${layer!=null?'Layer '+layer+(count?' / '+count:''):''}</b></div>
+ <div>${esc(r.subtask_name||v?.file||r.gcode_file)} ${r.mc_percent!=null?' · '+esc(r.mc_percent)+' %':''}</div>
+ ${v?.rows?`<progress value="${v.done}" max="${v.count}"></progress>
+ <div class="vStats"><span>Bisher<b>${virtualMass(v.used)}</b></span><span>Dieser Layer<b>${v.current&&!v.finished?virtualMass(v.layerMg):'–'}</b></span><span>Gesamtplan<b>${virtualMass(v.total)}</b></span></div>
+ <small>Virtuell bis Layer ${v.done} · Ø ${virtualMass(Math.round(v.total/v.count))} je Layer</small>
+ ${v.current&&!v.finished?`<div>Nach Layer ${v.current} geplant · ${virtualMass(v.used+v.layerMg)}</div>`:''}
+ ${v.rows.map(row=>{
+  const id=p.mapping.slots?.[row.slot]
+  return `<div class="vTool"><b>${toolMaterial(p,row)}</b>
+  <span>${row.slot?slotLabel(row.slot)+(id?' · #'+id:''):'Fach offen'}</span>
+  <div>${virtualMass(row.used)} von ${virtualMass(row.total)}${v.current&&!v.finished?' · Layer '+virtualMass(row.current):''}</div></div>`
+ }).join('')}
+ ${btn('printer-layers:'+p.id,'Layer und Fächer','accent')}`:`<p>${esc(v?.message||'Warte auf Druckdaten …')}</p>`}</section>`
+}
+function layerDialog(p){
+ const live=liveReports[p.id],v=live?.consumption
+ if(!v?.rows)return notice('Druckdaten nicht mehr verfügbar.')
+ const slots=printerSlotKeys(p,live.report?.slots||{})
+ show('Virtueller Verbrauch · '+esc(p.name),`<p>${esc(v.file)} · ${v.count} Layer</p>
+ <label>Layer ansehen<input id="inspectLayer" type="number" min="1" max="${v.count}" value="${v.finished?v.count:v.current||1}"></label>
+ <div id="layerResult"></div>
+ <h3>Fächer für diesen Druck</h3><p>Die Auswahl gilt nur für die Schätzung. Bestand und Drucker bleiben unverändert.</p>
+ ${v.rows.map(row=>`<label class="vTool">${toolMaterial(p,row)} · ${esc(row.source)}
+ <select data-tool="${row.tool}"><option value="">Automatisch${row.via==='Manuell'?'':' · '+esc(row.via)}</option>
+ ${slots.map(k=>`<option value="${k}" ${row.slot===k&&row.via==='Manuell'?'selected':''}>${slotLabel(k)} · ${esc(live.report.slots?.[k]?.material||'')}${p.mapping.slots?.[k]?' #'+p.mapping.slots[k]:''}</option>`).join('')}</select>
+ <small>${row.slot?slotLabel(row.slot)+' · '+esc(row.via):'Keine eindeutige Zuordnung'}</small></label>`).join('')}
+ <button id="saveTools" class="primary">Zuordnung übernehmen</button>`)
+ const input=$('#inspectLayer'),result=$('#layerResult')
+ input.onchange=async()=>{
+  const number=Number(input.value)
+  if(!number||!input.checkValidity())return
+  try{
+   const data=await api('printers/'+p.id+'/layer/'+number+'?token='+encodeURIComponent(v.token))
+   if(number!==Number(input.value))return
+   if(!data.rows)return notice(data.message)
+   result.innerHTML=data.rows.map(row=>`<div class="vTool">${toolMaterial(p,row)} · ${row.slot?slotLabel(row.slot):'Fach offen'}
+    <div>Layer ${number} · <b>${virtualMass(row.last)}</b> · bisher ${virtualMass(row.used)} · Ø ${virtualMass(row.average)}</div></div>`).join('')
+  }catch(err){notice(err.message)}
+ }
+ input.onchange()
+ $('#saveTools').onclick=async()=>{
+  const selected={}
+  for(const field of modal.querySelectorAll('[data-tool]'))if(field.value)selected[field.dataset.tool]=field.value
+  await api('printers/'+p.id+'/tools',{token:v.token,slots:selected},'PUT')
+  modal.close()
+  await refreshPrinters()
+  notice('Filamente für diesen Druck zugeordnet')
+ }
 }
 function amsPrinter(p,failed){
  const live=p.monitor?liveReports[p.id]:null
  const report=(p.monitor?live?.report:p.report)||{}
- if(!p.monitor&&['PREPARE','RUNNING','PAUSE','PAUSED'].includes(report.gcode_state))p={...p,printing:true}
+ if(['PREPARE','RUNNING','PAUSE','PAUSED'].includes(report.gcode_state))p={...p,printing:true}
  const groups=new Map()
  for(const key of printerSlotKeys(p,report.slots||{})){
   const group=Number(key.split(':')[0])>=128?'AMS HT':key.includes(':')?slotLabel(key).split(' · ')[0]:'Externe Spulen'
   if(!groups.has(group))groups.set(group,[])
-  groups.get(group).push(amsSlot(p,key,report))
+  groups.get(group).push(amsSlot(p,key,report,!failed&&live?.online?live.consumption:null))
  }
  const status=p.monitor?(failed?'Abruf fehlgeschlagen':live?.online?'Live':'Offline'):(p.error?'Abruf fehlgeschlagen':p.checked?'Letzter Abruf':'Manuell')
  return `<article><div class="row"><small>${esc(p.model)} · ${esc(p.feed)}</small><small>${status}</small></div>
- <h2>${esc(p.name)}</h2>${p.printing?'<p>Druck läuft · Zuordnung gesperrt</p>':''}
+ <h2>${esc(p.name)}</h2>${failed?'':printUsage(p,live)}
+ ${p.printing?'<p>Spulenzuordnung während des Drucks gesperrt</p>':''}
  ${[...groups].map(([label,slots])=>`<section class="amsUnit"><h3>${label}</h3><div>${slots.join('')}</div></section>`).join('')}
  ${p.printing?'':btn('printer-map:'+p.id,'Spulen zuordnen')}${p.monitor?'':btn('printer-status:'+p.id,'Status abrufen')}</article>`
+}
+function amsSplitter(container,key,start,min,max){
+ const handle=document.createElement('div')
+ handle.className='splitHandle'
+ handle.tabIndex=0
+ handle.setAttribute('role','separator')
+ handle.setAttribute('aria-orientation','vertical')
+ handle.setAttribute('aria-label','Spaltenbreite ändern')
+ handle.setAttribute('aria-valuemin',min)
+ handle.setAttribute('aria-valuemax',max)
+ handle.title='Ziehen oder Pfeiltasten verwenden · Doppelklick zum Zurücksetzen'
+ container.firstElementChild.after(handle)
+ let width=start
+ const set=value=>{
+  width=Math.min(max,Math.max(min,Math.round(value)))
+  container.style.setProperty('--left',width+'%')
+  handle.setAttribute('aria-valuenow',width)
+ }
+ const save=()=>{try{localStorage.setItem(key,String(width))}catch{}}
+ try{set(Number(localStorage.getItem(key))||start)}catch{set(start)}
+ handle.onpointerdown=e=>{
+  if(!e.isPrimary||e.button!==0)return
+  e.preventDefault()
+  handle.setPointerCapture(e.pointerId)
+  handle.focus({preventScroll:true})
+ }
+ handle.onpointermove=e=>{
+  if(!handle.hasPointerCapture(e.pointerId))return
+  const rect=container.getBoundingClientRect()
+  set(100*(e.clientX-rect.left-handle.offsetWidth/2)/rect.width)
+ }
+ handle.onlostpointercapture=save
+ handle.ondblclick=()=>{set(start);save()}
+ handle.onkeydown=e=>{
+  if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return
+  e.preventDefault()
+  set(({ArrowLeft:width-3,ArrowRight:width+3,Home:min,End:max})[e.key])
+  save()
+ }
+}
+function selectedPrinter(failed){
+ const select=$('#amsPrinterSelect')
+ const status=p=>{
+  const live=p.monitor&&!failed&&liveReports[p.id]
+  if(!live?.online)return p.monitor?'Offline':'Manuell'
+  return ({RUNNING:'Druck läuft',PREPARE:'Vorbereitung',PAUSE:'Pausiert',PAUSED:'Pausiert',IDLE:'Bereit',FINISH:'Fertig',FAILED:'Fehler'})[live.report?.gcode_state]||'Live'
+ }
+ const options=printers.map(p=>`<option value="${p.id}">${esc(p.name)} · ${esc(p.model)} · ${status(p)}</option>`).join('')
+ if(!printers.length){
+  select.closest('label').hidden=true
+  select.innerHTML=''
+  return
+ }
+ select.closest('label').hidden=false
+ let saved=select.dataset.choice
+ if(!saved)try{saved=localStorage.getItem('ams.printer')}catch{}
+ const current=printers.find(p=>p.id==saved)||printers.find(p=>status(p)==='Druck läuft')||printers[0]
+ if(select.lastHtml!==options||!select.options.length){
+  select.innerHTML=options
+  select.lastHtml=options
+ }
+ select.value=String(current.id)
+ return current
 }
 function paintAMS(failed=false){
  const board=$('#amsBoard')
  if(!board||amsDrag)return
- const html=printers.map(p=>amsPrinter(p,failed)).join('')||'<article><p>Noch kein Drucker eingerichtet.</p>'+btn('printer-new','＋ Drucker einrichten','primary')+'</article>'
+ const current=selectedPrinter(failed)
+ const html=current?amsPrinter(current,failed):'<article><p>Noch kein Drucker eingerichtet.</p>'+btn('printer-new','＋ Drucker einrichten','primary')+'</article>'
  if(board.lastHtml!==html){
   board.innerHTML=html
   board.lastHtml=html
@@ -56,7 +190,22 @@ function amsInventory(){
  const query=$('#amsSearch').value.toLowerCase().trim()
  const used=new Map()
  for(const p of printers)for(const [key,id] of Object.entries(p.mapping.slots||{}))used.set(id,p.name+' · '+slotLabel(key))
- const items=rolls.filter(r=>!r.archived&&`#${r.id} ${r.maker} ${r.material} ${r.shade} ${r.nfc||''} ${r.location||''}`.toLowerCase().includes(query))
+ const active=rolls.filter(r=>!r.archived)
+ const filters=[...document.querySelectorAll('#amsFilters select')]
+ const value=(r,key)=>key==='shade'?r.shade||r.color:r[key]
+ for(const field of filters){
+  const previous=field.value,values=[...new Set(active.map(r=>value(r,field.dataset.key)))].sort(collator.compare)
+  const html='<option value="">'+field.getAttribute('aria-label')+'</option>'+options(values)
+  if(field.lastHtml!==html){
+   field.innerHTML=html
+   field.lastHtml=html
+   if(values.includes(previous))field.value=previous
+  }
+ }
+ const items=active.filter(r=>filters.every(f=>!f.value||value(r,f.dataset.key)===f.value)&&
+  `#${r.id} ${r.maker} ${r.material} ${r.shade} ${r.color} ${r.nfc||''} ${r.location||''}`.toLowerCase().includes(query))
+ $('#amsCount').textContent=items.length+' / '+active.length
+ $('#amsReset').disabled=!query&&!filters.some(f=>f.value)
  if(!items.some(r=>r.id===amsSelected))amsSelected=null
  const html=items.map(r=>`<button class="amsRoll" draggable="true" data-roll="${r.id}" aria-pressed="${amsSelected===r.id}">
  <i style="--filament:${amsColor(r.color)||'var(--muted)'}"></i><span>${esc(r.material+' '+r.shade)}
@@ -147,6 +296,7 @@ function amsPicker(p,key){
  save.onclick=()=>{if(select.value)assignAMS(p,key,Number(select.value),true)}
  if(old)$('#amsClear').onclick=()=>assignAMS(p,key,null,true)
  filter()
+ amsSplitter($('#amsPicker'),'ams.pickerWidth',50,35,60)
  bindAmsDrag($('#amsPicker'),stock,drop,id=>assignAMS(p,key,id,true))
 }
 function bindAmsDrag(panel,stock,drop,commit){
@@ -187,11 +337,27 @@ function renderAMS(view,update){
  if(!update){
   amsSelected=amsDrag=null
   view.innerHTML=`<p>Ziehe eine Spule auf ein Fach oder tippe erst die Spule und dann das Fach an. Über den Stift kannst du die Zuordnung ändern oder lösen.</p>
-  <div class="amsLayout"><article class="amsShelf"><h2>Aktive Spulen</h2>
-  <input id="amsSearch" type="search" aria-label="Spulen suchen" placeholder="Nummer, Hersteller, Farbe …">
-  <div id="amsList"></div></article><div><div id="amsBoard"></div>
+  <div class="amsLayout"><article class="amsShelf"><div class="row"><h2>Aktive Spulen</h2><small id="amsCount"></small></div>
+  <div id="amsFilters"><input id="amsSearch" type="search" aria-label="Spulen suchen" placeholder="Nummer, NFC, Lagerort …">
+  <select data-key="material" aria-label="Alle Materialien"></select>
+  <select data-key="shade" aria-label="Alle Farben"></select>
+  <select data-key="maker" aria-label="Alle Hersteller"></select>
+  <button id="amsReset">Zurücksetzen</button></div>
+  <div id="amsList"></div></article><div><label class="printerSelect">Drucker<select id="amsPrinterSelect"></select></label><div id="amsBoard"></div>
   <p>Die Fläche zeigt die vom Drucker gemeldete Farbe, ersatzweise die Spulenfarbe. Der Punkt zeigt die Farbe im Bestand. Änderungen gelten nur in Spulenwerk.</p></div></div>`
-  $('#amsSearch').oninput=amsInventory
+  amsSplitter($('.amsLayout'),'ams.shelfWidth',34,22,60)
+  $('#amsFilters').oninput=amsInventory
+  $('#amsReset').onclick=()=>{
+   for(const field of document.querySelectorAll('#amsFilters input,#amsFilters select'))field.value=''
+   amsInventory()
+  }
+  $('#amsPrinterSelect').onchange=e=>{
+   e.target.dataset.choice=e.target.value
+   try{localStorage.setItem('ams.printer',e.target.value)}catch{}
+   amsSelected=null
+   amsInventory()
+   paintAMS()
+  }
   const list=$('#amsList'),board=$('#amsBoard')
   list.onclick=e=>{
    const item=e.target.closest('.amsRoll')

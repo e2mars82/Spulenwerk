@@ -105,16 +105,29 @@ function bindStockPanels(){
   }
  }
 }
+function menuIcon(name){
+ const paths={
+  Einstellungen:'M10 2h4l.6 2.5 2 .9 2.3-1.2 2.8 3-1.4 2.2.7 2 2 1v3l-2.6.7-1 1.8.8 2-3.1 2.3-2-1.6-2 .4-.9 2H9l-.7-2.6-2-.9-2.2 1L1.7 17l1.5-2-.5-2-2-1V9l2.7-.7 1-1.7-.9-2.1 3-2.1 2 1.5 1.5-.4Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+  Geräte:'M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1',
+  Daten:'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',
+  Spulen:'M7 3a5 9 0 1 0 0 18 5 9 0 1 0 0-18h10a5 9 0 0 1 0 18H7M7 10v4m5-7h7m-6 4h7m-7 4h7',
+  Spulentypen:'M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5',
+  Historie:'M3 5v5h5M3 10a9 9 0 1 1 2 8M12 7v5l4 2',
+  Papierkorb:'M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7',
+  Abmelden:'M10 3H4v18h6M10 12h11m-5-5 5 5-5 5'
+ }
+ return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`
+}
 function navigation(){
- const tabs=['Bestand','AMS','Historie']
- const settings=['Geräte','Daten','Spulentypen','Historie']
- const links=items=>items.map(t=>btn(t,t,page===t?'active':'')).join('')
+ const tabs=['Bestand','AMS']
+ const settings=['Geräte','Daten','Spulen','Spulentypen','Historie']
+ const links=items=>items.map(t=>btn(t,(items===tabs?'':menuIcon(t))+t,page===t?'active':'')).join('')
  return `<header>${brand}<nav aria-label="Hauptnavigation">${links(tabs)}</nav>
  <details id="accountMenu"><summary class="${tabs.includes(page)?'':'active'}">
  <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M2 4h16M2 10h16M2 16h16"/></svg>Menü</summary>
- <div id="accountPanel"><details open><summary>Einstellungen</summary>
+ <div id="accountPanel"><details open><summary>${menuIcon('Einstellungen')}Einstellungen</summary>
  ${links(settings)}</details>
- ${links(['Papierkorb'])}${btn('logout','Abmelden','quiet')}</div></details></header>`
+ ${btn('Papierkorb',menuIcon('Papierkorb')+'<span id="trashLabel"></span>')}${btn('logout',menuIcon('Abmelden')+'Abmelden','quiet')}</div></details></header>`
 }
 document.addEventListener('click',e=>{
  const menu=$('#accountMenu[open]')
@@ -129,7 +142,7 @@ document.addEventListener('keydown',e=>{
 })
 function render(update,printerChange){
  const active=rolls.filter(r=>!r.archived), known=active.filter(r=>r.net!=null)
- const jobs=events.filter(e=>e.kind==='Druck'), pending=events.filter(e=>e.issue&&!e.resolved)
+ const jobs=events.filter(e=>e.kind==='Druck'), pending=events.filter(isPending)
  if(!update){
  picked.clear()
  const stock=page==='Bestand'
@@ -141,7 +154,7 @@ function render(update,printerChange){
  }
  $('#issues').innerHTML=pending.length?btn('pending',pending.length+' offene Prüffälle anzeigen →','warn'):''
  const view=$('#view')
- $('#accountPanel [data-action="Papierkorb"]').textContent='Papierkorb'+(trash.length?' ('+trash.length+')':'')
+ $('#trashLabel').textContent='Papierkorb'+(trash.length?' ('+trash.length+')':'')
  const expanded=[...view.querySelectorAll('.event details[open]')].map(el=>el.closest('.event').dataset.event)
  if(page==='Bestand'){
  if(!update){
@@ -276,9 +289,31 @@ function cards(){
  }).join(''):`<article class="empty">${spool()}<h2>${rolls.length?'Keine passenden Rollen':'Deine erste Rolle'}</h2><p>${rolls.length?'Ändere die Filter oder den Suchbegriff.':'Lege eine Rolle an, um Gewicht und Verbrauch zu verfolgen.'}</p>${rolls.length?'':btn('new','＋ Rolle anlegen','primary')}</article>`
  syncSelection()
 }
+const isPending=e=>e.issue&&!e.resolved&&e.review!=='skip'
+function reviewActions(e){
+ if(e.resolved)return e.review==='close'?' · Ohne Buchung abgeschlossen':' · Geprüft'
+ const id=encodeURIComponent(e.id),later=e.review==='skip'
+ return `${later?' · Zurückgestellt':''}<br>${btn('resolve:'+id,'Prüfen','accent')}
+ ${later?btn('resume:'+id,'Zurück zu offenen Fällen'):btn('skip:'+id,'Überspringen')}
+ ${btn('closeCase:'+id,'Ohne Buchung abschließen')}`
+}
+function pendingCases(){
+ const list=events.filter(isPending)
+ if(!list.length)return modal.close()
+ show('Offene Prüffälle',`<div id="pendingCases">${historyHtml(list)}</div>`)
+}
+async function reviewCase(action,id){
+ const queue=modal.open&&$('#pendingCases')
+ if(action==='closeCase'&&!confirm('Prüffall endgültig ohne Buchung abschließen? Der Bestand bleibt unverändert.'))return
+ await api('events/review',{id:decodeURIComponent(id),action:action==='closeCase'?'close':action})
+ if(modal.open)modal.close()
+ await refresh()
+ if(queue&&events.some(isPending))pendingCases()
+ else notice(action==='skip'?'Zurückgestellt. Unter Historie erneut prüfbar.':action==='resume'?'Prüffall wieder offen':'Ohne Buchung abgeschlossen')
+}
 function historyHtml(list){
  return list.map(e=>`<article class="event" data-event="${esc(e.id)}"><small>${new Date(e.stamp.replace(' ','T')+'Z').toLocaleString('de-DE')} · ${e.kind} ${e.kind==='Druck'?'· '+esc(e.payload.source||'Simulation')+' · '+esc(e.result):''}</small>
- <h3>${esc(e.title)}</h3>${e.issue?`<p class="warn">${esc(e.issue)} ${e.resolved?'· Geprüft':btn('resolve:'+encodeURIComponent(e.id),'Prüfen')}</p>`:''}
+ <h3>${esc(e.title)}</h3>${e.issue?`<p class="warn">${esc(e.issue)} ${reviewActions(e)}</p>`:''}
  ${e.lines.map(l=>`<p>${roll(l.roll)?name(roll(l.roll)):'#'+l.roll+' (Papierkorb)'} · ${esc(e.payload.lines?.find(x=>x.roll===l.roll)?.slot)} ${l.delta==null?'':gram(l.delta)+' → '}${gram(l.balance)} ${e.kind==='Druck'?'(geschätzt)':''} ${l.cost==null?'':'· '+num(l.cost/100)+' €'} ${!roll(l.roll)||roll(l.roll).archived?'':btn('correct:'+l.roll,'Korrektur','quiet')}</p>`).join('')}
  <details><summary>Ereignis-ID</summary>${esc(e.id)} ${e.issue?esc(JSON.stringify(e.payload.lines)):''} ${esc(e.payload.resolves)}</details></article>`).join('')||'<p>Noch keine Einträge.</p>'
 }
@@ -540,8 +575,9 @@ document.addEventListener('click',async e=>{
  const {id:rid,net,product,photos,...data}=r;data.archived=!r.archived
  await api('rolls/'+rid,data,'PUT');modal.close();await refresh()
  }else if(['use','correct','resolve'].includes(a))booking(a,id)
- else if(a==='pending')show('Offene Prüffälle',historyHtml(events.filter(e=>e.issue&&!e.resolved)))
- else{page=a;await refresh()}
+ else if(a==='pending')pendingCases()
+ else if(['skip','resume','closeCase'].includes(a))await reviewCase(a,id)
+ else{page=a==='Spulen'?'Bestand':a;await refresh()}
 })
 document.addEventListener('submit',async e=>{
  e.preventDefault()

@@ -28,7 +28,7 @@ import re
 import scales
 import scale_store
 
-VERSION = "1.12.1"
+VERSION = "1.13.0"
 
 DB = Path(os.getenv("DATA_DIR", "data")) / "bestand.sqlite"
 MIGRATIONS = ["""
@@ -117,6 +117,7 @@ ALTER TABLE printers ADD COLUMN map_version INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE printers ADD COLUMN active_job TEXT;
 UPDATE ui_revision SET token=lower(hex(randomblob(16)));
 """)
+MIGRATIONS.append("ALTER TABLE events ADD COLUMN review TEXT NOT NULL DEFAULT '';")
 VIEW = """SELECT r.*,p.maker,p.material,p.shade,p.color,p.diameter
           FROM rolls r JOIN products p ON p.id=r.product WHERE r.id NOT IN (SELECT roll FROM trash)"""
 sessions = {}
@@ -587,6 +588,22 @@ class Event(BaseModel):
     resolves: Name | None = None
 
 
+class Review(BaseModel):
+    id: Name
+    action: Literal["skip","close","resume"]
+
+
+@app.post("/api/events/review")
+def review_event(data: Review):
+    with database(True) as db:
+        updated=db.execute("""UPDATE events SET review=?,resolved=?
+            WHERE id=? AND issue IS NOT NULL AND resolved=0""",
+            ("" if data.action=="resume" else data.action, data.action=="close", data.id))
+        if not updated.rowcount:
+            raise HTTPException(409,"Dieser Prüffall ist nicht mehr offen.")
+    return True
+
+
 @app.post("/api/events")
 def book(e: Event):
     with database(True) as db:
@@ -600,6 +617,9 @@ def book_in_db(db,e,source=None):
         if old["payload"] != payload:
             raise HTTPException(409, "Ereignis-ID bereits anders verwendet.")
         return dict(issue=old["issue"], duplicate=True)
+    if e.resolves and not db.execute("SELECT 1 FROM events WHERE id=? AND issue IS NOT NULL AND resolved=0",
+                                     (e.resolves,)).fetchone():
+        raise HTTPException(409,"Prüffall bereits abgeschlossen. Keine Buchung durchgeführt.")
     if e.kind == "Waage" and not e.confirmed:
         raise HTTPException(400, "Wiegung bestätigen.")
     issue = None
@@ -636,7 +656,7 @@ def book_in_db(db,e,source=None):
             db.execute("UPDATE rolls SET net=?, version=version+1 WHERE id=?", (balance, rid))
             record(db, e.id, rid, delta, balance, cost)
         if e.resolves:
-            db.execute("UPDATE events SET resolved=1 WHERE id=? AND issue IS NOT NULL", (e.resolves,))
+            db.execute("UPDATE events SET resolved=1,review='' WHERE id=? AND issue IS NOT NULL", (e.resolves,))
         check_scale_capacity(db)
     return dict(issue=issue)
 
@@ -746,6 +766,35 @@ def found_printers():
 @app.get("/api/printers/live")
 def live_printers():
     return streams.status()
+
+
+class ToolSlots(BaseModel):
+    token:str=Field(max_length=32)
+    slots:dict[int,str]=Field(max_length=64)
+
+
+@app.get("/api/printers/{pid}/layer/{layer}")
+def layer_detail(pid:int,layer:int,token:str):
+    with streams.lock:
+        monitor=streams.layers.get(pid)
+        if not monitor or not streams.live.get(pid,{}).get("online"):
+            raise HTTPException(409,"Drucker nicht verbunden.")
+        return monitor.snapshot(layer,token)
+
+
+@app.put("/api/printers/{pid}/tools")
+def tool_slots(pid:int,data:ToolSlots):
+    with database() as db:
+        row=get_printer(db,pid)
+        valid=set(json.loads(row["mapping"]).get("slots",{}))
+    with streams.lock:
+        monitor=streams.layers.get(pid)
+        live=streams.live.get(pid,{})
+        if not monitor or not live.get("online"):
+            raise HTTPException(409,"Drucker nicht verbunden.")
+        valid.update(live.get("report",{}).get("slots",{}))
+        monitor.assign(data.token,data.slots,valid)
+    return True
 
 
 SLOT_PATTERN = r"ext[01]|(?:[0-9]|[1-9][0-9]|1[0-3][0-9]|14[0-3]):[0-3]"

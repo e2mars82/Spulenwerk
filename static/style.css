@@ -58,8 +58,12 @@ header{flex-wrap:wrap}nav{order:3;width:100%;justify-content:space-between;gap:0
 #accountMenu>summary::-webkit-details-marker{display:none}
 #accountMenu[open]>summary,#accountMenu summary:hover{color:var(--mint)}
 #accountPanel{position:absolute;right:0;top:calc(100% + 6px);z-index:4;width:min(252px,90vw);max-height:calc(100dvh - 90px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 12px 32px #0008}
-#accountPanel summary{padding:10px;font-size:14px;color:var(--mint)}
-#accountPanel button{display:block;width:100%;text-align:left;background:transparent;border-color:transparent}
+#accountPanel summary{padding:10px;font-size:14px;color:var(--mint);list-style:none}
+#accountPanel summary::-webkit-details-marker{display:none}
+#accountPanel summary:after{content:"";margin-left:auto;width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+#accountPanel details[open] summary:after{transform:rotate(45deg)}
+#accountPanel :is(button,summary){display:flex;align-items:center;gap:12px}
+#accountPanel button{width:100%;text-align:left;background:transparent;border-color:transparent}
 #accountPanel details button{padding-left:28px}
 #accountPanel button:hover,#accountPanel button.active{background:#173932;color:var(--mint)}
 #accountPanel>button{border-top:1px solid var(--line);border-radius:0}
@@ -111,7 +115,7 @@ header{flex-wrap:wrap}nav{order:3;width:100%;justify-content:space-between;gap:0
 #amsNfc p{margin:4px 0}
 #amsSave{margin-top:14px}
 dialog:has(#amsPicker){width:min(760px,98%)}
-#amsPicker{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#amsPicker{display:grid;grid-template-columns:var(--left,50%) 16px 1fr}
 #amsPicker section{border:1px solid var(--line);border-radius:12px;padding:12px;background:#111b26}
 #amsPicker h3{font-size:15px;margin-bottom:8px}
 #amsPicker label{margin-bottom:8px}
@@ -135,7 +139,7 @@ dialog:has(#amsPicker){width:min(760px,98%)}
  dialog:has(#amsPicker)>.row{flex-wrap:nowrap;gap:6px}
  dialog:has(#amsPicker)>.row button{flex:none;padding:7px;font-size:12px}
  dialog:has(#amsPicker) h2{font-size:16px;margin:6px 0}
- #amsPicker{gap:6px;font-size:13px}
+ #amsPicker{font-size:13px}
  #amsPicker section{padding:7px}
  #amsPicker :is(button,select){padding:8px 3px;font-size:12px}
  #amsPicker i{width:30px;height:30px}
@@ -193,12 +197,30 @@ button.danger{color:#ffaaa6;background:#421f27;border:1px solid #87444a;margin-b
 #printers progress{width:100%;accent-color:var(--mint)}.trayRow{padding:10px 0;border-top:1px solid var(--line);margin:6px 0;overflow-wrap:anywhere}#mapping label{margin:10px 0}#mapping select{min-width:0;max-width:100%}#mapping input[type=checkbox]{accent-color:var(--mint)}
 #foundPrinters{display:grid;gap:6px;max-height:28dvh;overflow:auto}#foundPrinters button{text-align:left;overflow-wrap:anywhere;white-space:normal}#searchHint{color:var(--mint)}#searchAgain[hidden]{display:none}
 .amsLayout,#amsBoard{display:grid;gap:18px;align-items:start}
-.amsLayout{grid-template-columns: minmax(250px,27%) 1fr}
+.virtual{padding:14px;background:#10252b;border:1px solid #285052;border-radius:12px;margin:12px 0;font-size:14px}
+.virtual strong,.vStats b{color:var(--mint)}
+.virtual progress{width:100%;height:9px;accent-color:var(--mint)}
+.vStats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0;font-size:12px}
+.vStats b{display:block;font-size:18px}
+.virtual small{letter-spacing:0;text-transform:none}
+.vTool{display:block;border-top:1px solid var(--line);margin:10px 0;padding-top:10px;font-size:14px}
+.vTool span{display:block;color:var(--muted)}
+.vTool i{display:inline-block;width:12px;height:12px;border-radius:50%;border:1px solid #ffffff60;margin-right:6px}
+.amsLayout{grid-template-columns:clamp(240px,var(--left,34%),100% - 340px) 20px 1fr;gap:0}
+.splitHandle{align-self:stretch;display:flex;justify-content:center;cursor:col-resize;touch-action:none;user-select:none;position:relative}
+.splitHandle:before{content:"";width:2px;border-radius:4px;background:var(--line)}
+.splitHandle:after{content:"";position:absolute;top:min(30%,220px);height:44px;width:6px;border-radius:6px;background:var(--muted)}
+.splitHandle:is(:hover,:focus,:active):after{background:var(--mint)}
+.printerSelect{margin-bottom:12px}
+.printerSelect[hidden]{display:none}
+#amsFilters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#amsFilters :is(select,button){padding:9px 5px;font-size:13px}
+#amsFilters #amsSearch{grid-column:1/-1}
 #amsBoard{grid-template-columns:repeat(auto-fit,minmax(min(345px,100%),1fr))}
 .amsShelf{position:sticky;top:104px}
 .amsShelf h2{margin-top:0}
 #amsSearch{width:100%}
-#amsList{display:grid;gap:7px;max-height:max(150px,calc(100dvh - 260px));overflow:auto;margin-top:12px}
+#amsList{display:grid;gap:7px;max-height:max(150px,calc(100dvh - 370px));overflow:auto;margin-top:12px}
 #amsList .amsRoll{display:flex;align-items:center;gap:12px;padding:10px;margin:0;text-align:left;cursor:grab}
 .amsRoll i{flex:none;width:32px;height:32px;border-radius:50%;border:1px solid #ffffff54;background:radial-gradient(circle,#111a24 18%,#818c99 20%,#101924 26%,var(--filament) 29% 56%,#101924 59%)}
 .amsRoll small{display:block;color:var(--muted);font-weight:400}
@@ -208,6 +230,10 @@ button.danger{color:#ffaaa6;background:#421f27;border:1px solid #87444a;margin-b
 .amsUnit>div{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:420px}
 #amsBoard .amsSlot{display:flex;flex-direction:column;align-items:center;gap:3px;padding:0;margin:0;background:none;border:0;font-size:13px}
 .amsSlot>*{pointer-events:none}
+#amsBoard .amsSlot:disabled{opacity:1;cursor:default}
+#amsBoard .amsSlot:disabled svg{visibility:hidden}
+#amsBoard .amsSlot:disabled:hover .amsTile{outline:none}
+.amsSlot .vSlot{color:var(--mint);letter-spacing:0;text-transform:none;font-size:12px}
 .amsTile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;border-radius:5px;border:1px solid #82909b;width:100%;max-width:76px;min-height:96px;padding:16px 3px 6px;margin-bottom:10px;line-height:1.2}
 .amsTile:after{content:"";position:absolute;top:100%;height:10px;width:2px;background:#8997a4}
 .amsTile.blank{border-style:dashed}
@@ -216,7 +242,8 @@ button.danger{color:#ffaaa6;background:#421f27;border:1px solid #87444a;margin-b
 .amsSlot span:last-of-type{font-weight:400;color:var(--muted);font-size:12px}
 .amsSlot i{display:inline-block;width:10px;height:10px;border-radius:50%;border:1px solid #ffffff70;margin-right:4px}
 @media(max-width:780px){
- .amsLayout{grid-template-columns:1fr}
+ .amsLayout{grid-template-columns:1fr;gap:12px}
+ .amsLayout>.splitHandle{display:none}
  .amsShelf{position:static}
  #amsList{max-height:196px}
  .amsUnit>div{gap:7px}

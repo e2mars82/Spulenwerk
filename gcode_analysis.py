@@ -1,0 +1,182 @@
+"""Read the sliced plate without extracting any paths. Quantities in mg."""
+import math
+import re
+import zipfile
+from bisect import bisect_right
+from collections import defaultdict
+from xml.etree import ElementTree as ET
+
+
+class AnalysisError(ValueError):
+    pass
+
+
+def read_job(file, report, stop):
+    file.seek(0)
+    if not zipfile.is_zipfile(file):
+        file.seek(0)
+        return parse(file, {}, stop)
+    with zipfile.ZipFile(file) as package:
+        plates = [i for i in package.infolist() if re.fullmatch(r"(?:Metadata/)?plate_\d+\.gcode",i.filename,re.I)]
+        wanted = re.search(r"plate_(\d+)\.gcode",report.get("gcode_file",""),re.I)
+        if wanted:
+            plates = [i for i in plates if i.filename.lower().endswith(wanted[0].lower())]
+        if len(plates)!=1:
+            raise AnalysisError("Druckplatte im 3MF nicht eindeutig. Warte auf die Plattennummer.")
+        plate = plates[0]
+        if plate.file_size>512*1024**2:
+            raise AnalysisError("G-Code größer als 512 MiB.")
+        meta = {}
+        name = "Metadata/slice_info.config"
+        if name in package.namelist() and package.getinfo(name).file_size<2**20:
+            raw = package.read(name)
+            if b"<!DOCTYPE" not in raw:
+                root = ET.fromstring(raw)
+                number = int(re.search(r"\d+",plate.filename)[0])
+                for i,node in enumerate(root.iter("plate"),1):
+                    index = next((m.get("value") for m in node.findall("metadata")
+                                  if m.get("key")=="index"),str(i))
+                    if index==str(number):
+                        for f in node.iter("filament"):
+                            if f.get("id","").isdigit():
+                                meta[int(f.get("id"))-1] = f.attrib
+        with package.open(plate) as stream:
+            return parse(stream,meta,stop)
+
+
+HEADER = re.compile(rb"^;\s*(filament_density|filament_diameter|filament_type|filament_colour|filament used \[g\])\s*[:=]\s*(.+)",re.I)
+BOUNDARY = re.compile(rb"^;\s*(?:CHANGE_LAYER|LAYER_CHANGE)\s*$",re.I)
+NUMBERED = re.compile(rb"^;\s*layer num/total_layer_count\s*:\s*(\d+)",re.I)
+CURA = re.compile(rb"^;\s*LAYER:\s*(\d+)",re.I)
+COMMAND = re.compile(rb"^(?:N\d+\s*)?([GMT])0*(\d+)",re.I)
+VALUE = re.compile(rb"([ESL])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))",re.I)
+DENSITY = {"PLA":1.24,"PETG":1.27,"ABS":1.04,"ASA":1.07,"TPU":1.21,"PA":1.14,"PC":1.2}
+
+
+def parse(stream,meta,stop):
+    # Sparse table includes priming as layer zero. Retractions create a debt
+    # per tool, so the subsequent recovery is not counted a second time.
+    lengths = defaultdict(float)
+    retract = defaultdict(float)
+    headers = {}
+    tool = layer = 0
+    relative = False
+    epos, flow = 0., 1.
+    boundary = None
+    size = 0
+    for line_no,raw in enumerate(iter(lambda: stream.readline(65537), b"")):
+        size += len(raw)
+        if len(raw)>65536 or size>512*1024**2 or len(lengths)>500000:
+            raise AnalysisError("G-Code überschreitet das Analyselimit.")
+        if line_no%2048==0 and stop.is_set():
+            raise InterruptedError
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith(b";"):
+            header = HEADER.match(line)
+            if header:
+                headers[header[1].decode().lower()]=re.split(r"\s*[,;]\s*",header[2].decode("utf8","replace"))
+                continue
+            if BOUNDARY.match(line):
+                if boundary in (None,"change"):
+                    boundary="change"
+                    layer+=1
+            elif (m:=NUMBERED.match(line)) and boundary in (None,"num"):
+                boundary="num"
+                layer=int(m[1])
+            elif (m:=CURA.match(line)) and boundary in (None,"cura"):
+                boundary="cura"
+                layer=int(m[1])+1
+            continue
+        code = line.partition(b";")[0]
+        match = COMMAND.match(code)
+        if not match:
+            continue
+        prefix, n = match[1].upper(),int(match[2])
+        if prefix==b"T":
+            if n<64:
+                tool=n
+            continue
+        if prefix==b"M" and n in (82,83):
+            relative=n==83
+            continue
+        if prefix==b"M" and n not in (73,221):
+            continue
+        if prefix==b"G" and n not in (0,1,2,3,92):
+            continue
+        args={k.upper():float(v) for k,v in VALUE.findall(code)}
+        if prefix==b"M":
+            if n==73 and b"L" in args and boundary in (None,"m73") and args[b"L"]>0:
+                boundary="m73"
+                layer=int(args[b"L"])
+            if n==221 and 0<=args.get(b"S",-1)<=500:
+                flow=args[b"S"]/100
+            continue
+        if b"E" not in args:
+            continue
+        pos=args[b"E"]
+        if n==92:
+            epos=pos
+            continue
+        delta=pos if relative else pos-epos
+        epos=epos+delta if relative else pos
+        if not math.isfinite(delta) or abs(delta)>100000:
+            raise AnalysisError("Ungültige Extrusionslänge.")
+        net=delta-retract[tool]
+        retract[tool]=max(0.,-net)
+        if net>0 and flow:
+            lengths[tool,layer]+=net*flow
+    if not 1<=layer<=100000 or not lengths or max(k[1] for k in lengths)>layer:
+        raise AnalysisError("Keine eindeutigen Layer oder Extrusionswege gefunden.")
+    tools={}
+    for t in sorted({k[0] for k in lengths}):
+        profile=meta.get(t,{})
+        def field(key,default=""):
+            values=headers.get(key,[])
+            return values[t] if t<len(values) else default
+        def number(value):
+            try:
+                result=float(value)
+                if math.isfinite(result) and result>0:
+                    return result
+            except (TypeError,ValueError):
+                pass
+            return 0.
+        material=(profile.get("type") or field("filament_type"))[:32]
+        color=(profile.get("color") or field("filament_colour"))[:7]
+        sequence=sorted((l,mm) for (idx,l),mm in lengths.items() if idx==t)
+        length=sum(mm for _,mm in sequence)
+        grams=number(profile.get("used_g")) or number(field("filament used [g]"))
+        diameter=number(field("filament_diameter")) or 1.75
+        density=number(field("filament_density"))
+        if grams:
+            factor=grams*1000/length
+            source="Slicer-Gewicht"
+        else:
+            source="Materialprofil" if density else "Richtwert"
+            density=density or DENSITY.get(material.upper().split(" ")[0],1.24)
+            factor=math.pi*(diameter/2)**2*density
+        if not 0<factor<1000:
+            raise AnalysisError("Materialprofil oder Slicer-Gewicht unplausibel.")
+        layers,totals=[],[0.]
+        for l,mm in sequence:
+            layers.append(l)
+            totals.append(totals[-1]+mm*factor)
+        tools[t]=dict(material=material,color=color,source=source,layers=layers,totals=totals)
+    return layer,tools
+
+
+def summary(plan,done,mapping):
+    count,tools=plan
+    rows=[]
+    for t,profile in tools.items():
+        cumulative=profile["totals"]
+        def total(n):
+            return cumulative[bisect_right(profile["layers"],n)] if n>=0 else 0
+        used=total(done) if done else 0
+        last=used-total(done-1) if done else 0
+        rows.append(dict(tool=t,slot=mapping.get(t),material=profile["material"],color=profile["color"],
+                         source=profile["source"],used=round(used),last=round(last),
+                         average=round(used/done) if done else 0,total=round(cumulative[-1])))
+    return rows
