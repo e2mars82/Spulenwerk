@@ -1,5 +1,9 @@
 # Spulenwerk – lokale Filamentverwaltung
 
+## Navigation ab 1.12.1
+
+Oben stehen **Bestand**, **AMS** und **Historie**. Öffne rechts oben **Menü → Einstellungen**, um Geräte, Daten, Spulentypen oder die Historie aufzurufen. **Papierkorb** und **Abmelden** findest du direkt im Menü. Ein Klick außerhalb oder die Esc-Taste schließt es.
+
 ## Bestand und AMS auf dem Handy ab 1.12.0
 
 Im **Bestand** blenden **Kennzahlen** und **Filter** die beiden Bereiche unabhängig ein und aus. Die Auswahl bleibt auf dem Gerät gespeichert. Eingeklappte Filter wirken weiter. Auf schmalen Bildschirmen stehen zwei Spulen nebeneinander.

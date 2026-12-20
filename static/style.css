@@ -53,6 +53,21 @@ header{flex-wrap:wrap}nav{order:3;width:100%;justify-content:space-between;gap:0
 .roll-actions button{margin:0;padding-inline:6px}
 .roll-actions .accent{grid-column:1/-1}
 #dock{position:sticky;top:0;z-index:3;background:var(--bg);box-shadow:0 6px 16px #05090d42}
+#accountMenu{position:relative;font-size:14px;color:var(--text);font-weight:600}
+#accountMenu>summary{display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--line);border-radius:9px}
+#accountMenu>summary::-webkit-details-marker{display:none}
+#accountMenu[open]>summary,#accountMenu summary:hover{color:var(--mint)}
+#accountPanel{position:absolute;right:0;top:calc(100% + 6px);z-index:4;width:min(252px,90vw);max-height:calc(100dvh - 90px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 12px 32px #0008}
+#accountPanel summary{padding:10px;font-size:14px;color:var(--mint)}
+#accountPanel button{display:block;width:100%;text-align:left;background:transparent;border-color:transparent}
+#accountPanel details button{padding-left:28px}
+#accountPanel button:hover,#accountPanel button.active{background:#173932;color:var(--mint)}
+#accountPanel>button{border-top:1px solid var(--line);border-radius:0}
+#accountPanel [data-action=logout]{color:#ffb4ad}
+@media(max-width:780px){
+ #accountMenu>summary{padding:7px 9px}
+ #dock header nav button{flex:1}
+}
 #stockTop{margin:0 auto;padding:18px 0 14px}
 #stockTop .stats{margin:12px 0;gap:12px}
 #stockTop .stats article{padding:10px 16px;border-radius:12px}

@@ -1,5 +1,9 @@
 # Versionsverlauf von Spulenwerk
 
+## 1.12.1
+
+- Die Hauptnavigation zeigt Bestand, AMS und Historie. Unter Menü → Einstellungen findest du Geräte, Daten, Spulentypen und ebenfalls die Historie. Papierkorb und Abmelden sind direkt im Menü erreichbar.
+
 ## 1.12.0
 
 - Zwei Spulen nebeneinander auf dem Handy. Kennzahlen und Filter lassen sich getrennt einklappen. Das Gerät merkt sich die Ansicht.

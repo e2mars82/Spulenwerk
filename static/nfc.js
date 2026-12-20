@@ -93,7 +93,7 @@ function nfcMenu(id){
  ${link?`<label>Link als ersten NDEF-URL-Eintrag speichern<input readonly id="tagUrl" value="${esc(link)}"></label><p>Die Kennung verweist auf die Daten in Spulenwerk. Der Tag enthält keine Zugangsdaten.</p>
  <button id="copyTag">Link kopieren</button> ${available?'<button id="writeBlank">Auf leeren Tag schreiben</button>':''}`:''}
  ${!id&&origin?'<p>Für einen neuen Tag kannst du eine eindeutige Kennung vorbereiten. Nach dem ersten Öffnen des Links legst du die Rolle an.</p><button id="prepareTag">Neuen Tag vorbereiten</button>':''}
- <p>Ältere FS1-/FS2-Tags über Geräte → Spule und NFC → Handy-Link schreiben umstellen.</p><p id="nfcStatus" role="status"></p>`)
+ <p>Ältere FS1-/FS2-Tags über Menü → Einstellungen → Geräte → Spule und NFC → Handy-Link schreiben umstellen.</p><p id="nfcStatus" role="status"></p>`)
  const output=$('#nfcStatus')
  if($('#prepareTag'))$('#prepareTag').onclick=()=>nfcMenu('SW-'+uid())
  if($('#copyTag'))$('#copyTag').onclick=async()=>{

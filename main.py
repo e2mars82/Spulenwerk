@@ -28,7 +28,7 @@ import re
 import scales
 import scale_store
 
-VERSION = "1.12.0"
+VERSION = "1.12.1"
 
 DB = Path(os.getenv("DATA_DIR", "data")) / "bestand.sqlite"
 MIGRATIONS = ["""

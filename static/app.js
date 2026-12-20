@@ -105,6 +105,28 @@ function bindStockPanels(){
   }
  }
 }
+function navigation(){
+ const tabs=['Bestand','AMS','Historie']
+ const settings=['Geräte','Daten','Spulentypen','Historie']
+ const links=items=>items.map(t=>btn(t,t,page===t?'active':'')).join('')
+ return `<header>${brand}<nav aria-label="Hauptnavigation">${links(tabs)}</nav>
+ <details id="accountMenu"><summary class="${tabs.includes(page)?'':'active'}">
+ <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M2 4h16M2 10h16M2 16h16"/></svg>Menü</summary>
+ <div id="accountPanel"><details open><summary>Einstellungen</summary>
+ ${links(settings)}</details>
+ ${links(['Papierkorb'])}${btn('logout','Abmelden','quiet')}</div></details></header>`
+}
+document.addEventListener('click',e=>{
+ const menu=$('#accountMenu[open]')
+ if(menu&&(!menu.contains(e.target)||e.target.closest('button')))menu.open=false
+})
+document.addEventListener('keydown',e=>{
+ const menu=$('#accountMenu[open]')
+ if(menu&&e.key==='Escape'){
+  menu.open=false
+  menu.querySelector('summary').focus()
+ }
+})
 function render(update,printerChange){
  const active=rolls.filter(r=>!r.archived), known=active.filter(r=>r.net!=null)
  const jobs=events.filter(e=>e.kind==='Druck'), pending=events.filter(e=>e.issue&&!e.resolved)
@@ -112,14 +134,14 @@ function render(update,printerChange){
  picked.clear()
  const stock=page==='Bestand'
   const title=`<div class="row"><h1>${stock?'Filamentbestand':page}</h1>${stock?'<div class="tagActions">'+btn('nfc-scan','NFC scannen','accent')+btn('new','＋ Rolle anlegen','primary')+'</div>':''}</div><div id="issues"></div>`
-  root.innerHTML=`<div id="dock"><header>${brand}<nav>${['Bestand','AMS','Spulentypen','Historie','Geräte','Daten','Papierkorb'].map(t=>btn(t,t,page===t?'active':'')).join('')}</nav>${btn('logout','Abmelden','quiet')}</header>
+  root.innerHTML=`<div id="dock">${navigation()}
    ${stock?'<section class="wrap" id="stockTop">'+title+'<div id="stockTools"></div></section>':''}</div>
    <section class="wrap">${stock?'':title}<div id="view"></div></section>`
   window.scrollTo(0,0)
  }
  $('#issues').innerHTML=pending.length?btn('pending',pending.length+' offene Prüffälle anzeigen →','warn'):''
  const view=$('#view')
- $('nav [data-action="Papierkorb"]').textContent='🗑 Papierkorb'+(trash.length?' ('+trash.length+')':'')
+ $('#accountPanel [data-action="Papierkorb"]').textContent='Papierkorb'+(trash.length?' ('+trash.length+')':'')
  const expanded=[...view.querySelectorAll('.event details[open]')].map(el=>el.closest('.event').dataset.event)
  if(page==='Bestand'){
  if(!update){

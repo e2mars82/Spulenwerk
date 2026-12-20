@@ -1,6 +1,8 @@
 # Spulenwerk
 
-**Lokale Filamentverwaltung für den 3D-Druck · Version 1.12.0**
+**Lokale Filamentverwaltung für den 3D-Druck · Version 1.12.1**
+
+Oben wechselst du zwischen **Bestand**, **AMS** und **Historie**. Unter **Menü → Einstellungen** findest du Geräte, Daten, Spulentypen und die Historie. **Papierkorb** und **Abmelden** stehen direkt im Menü.
 
 [Aktuelle Filamentverwaltung.zip herunterladen](https://github.com/e2mars82/Spulenwerk/releases/latest/download/Filamentverwaltung.zip) · [Alle Versionen](https://github.com/e2mars82/Spulenwerk/releases)
 
