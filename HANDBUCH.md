@@ -1,19 +1,23 @@
 # Spulenwerk – lokale Filamentverwaltung
 
-## Navigation und AMS ab 1.13.0
+## Navigation und AMS ab 1.14.0
 
-Oben stehen **Bestand** und **AMS**. Öffne rechts oben **Menü → Einstellungen**, um Geräte, Daten, Spulen, Spulentypen oder die Historie aufzurufen. **Papierkorb** und **Abmelden** findest du direkt im Menü. Ein Klick außerhalb oder die Esc-Taste schließt es.
+Wische im **Bestand** nach links zu **AMS** und dort nach rechts zurück. Bei geöffneten Menüs und Dialogen bleibt der Reiter aktiv. In beiden Ansichten kannst du im Materialfilter mehrere Materialien gleichzeitig ankreuzen. Öffne rechts oben **Menü → Einstellungen**, um Geräte, Daten, Spulen, Spulentypen oder die Historie aufzurufen. **Papierkorb** und **Abmelden** findest du direkt im Menü. Ein Klick außerhalb oder die Esc-Taste schließt es.
 
 **AMS** zeigt den ausgewählten Drucker. Die Auswahlliste zeigt auch den Druckstatus. Beim ersten Öffnen hat ein laufender Druck Vorrang. Die Auswahl und Spaltenbreiten bleiben auf dem Gerät gespeichert. Ziehe die Trennlinie, verwende die Pfeiltasten oder setze die Breite mit einem Doppelklick zurück. Auf kleinen Bildschirmen stehen die Hauptbereiche untereinander. Die aktive Spulenliste lässt sich nach Material, Farbe und Hersteller sowie per Textsuche einschränken.
 
 ### Virtueller Verbrauch
 
+Enthält die Druckdatei ein Vorschaubild der gewählten Druckplatte, erscheint es in der Live-Ansicht. Tippe darauf, um es zu vergrößern. Unter jedem belegten AMS-Fach öffnet die Restmenge die Spulendetails im Bestand.
+
 1. Unter **Menü → Einstellungen → Geräte** die Live-Überwachung des Druckers einschalten. Der Server benötigt lokalen MQTT-Zugriff und Zugriff auf implizites FTPS über TCP 990 und den passiven Datenkanal. Er nutzt den hinterlegten LAN-Code erst nach Abgleich mit dem MQTT-Zertifikat.
 2. Spulenwerk sucht anhand des Dateinamens oder Auftragsnamens im Hauptverzeichnis und unter `/cache`. Es liest G-Code oder eine geslicte 3MF-Datei mit eindeutig erkennbarer Druckplatte. Temporäre Dateien werden nach der Analyse geschlossen und entfernt. Das Downloadlimit liegt bei 256 MiB, die entpackte G-Code-Datei darf maximal 512 MiB groß sein. Bei fehlender eindeutiger Datei, abweichender Layerzahl oder blockiertem Zugriff erscheint ein Hinweis.
 3. **Bisher** summiert abgeschlossene Layer. **Dieser Layer** ist der Bedarf der gesamten aktuellen Schicht. **Gesamtplan** umfasst den ganzen Auftrag. Nach Abschluss zählt auch der letzte Layer. Kleine Mengen unter einem Gramm erscheinen in Milligramm. Die Anzeige folgt den gemeldeten Layerwechseln und holt übersprungene Meldungen über die kumulierten Werte nach.
-4. **Layer und Fächer** zeigt Verbrauch und Durchschnitt bis zu einer beliebigen Schicht. T0, T1 usw. sind Filamente des Slicers. Fehlt die Zuordnung des Druckers, kann Spulenwerk bei nur einem Filament das aktive Fach verwenden. Mehrdeutige Zuordnungen hier manuell setzen. Diese Auswahl gilt nur für die Vorschau dieses Auftrags und liegt im Arbeitsspeicher.
+4. **Layer und Fächer** zeigt Verbrauch und Durchschnitt bis zu einer beliebigen Schicht. T0, T1 usw. sind Filamente des Slicers. Fehlt die Zuordnung des Druckers, kann Spulenwerk bei nur einem Filament das aktive Fach verwenden. Mehrdeutige Zuordnungen hier manuell setzen. Diese Zuordnung gilt für die Anzeige und die G-Code-Buchung des aktuellen Auftrags.
 
-Die Berechnung verteilt das vom Slicer angegebene Filamentgewicht anhand der Extrusionswege. Sie berücksichtigt Werkzeugwechsel, Rückzüge, relative und absolute Extrusion sowie Positionsrücksetzungen. Ohne Gewichtsangabe dienen Durchmesser und Dichte als Grundlage. Fehlende Angaben werden mit 1,75 mm und Materialrichtwerten ergänzt, bei unbekanntem Material mit 1,24 g/cm³. Spülvorgänge, Startsequenzen und druckerspezifische Makros können die Schätzung beeinflussen. Die Vorschau führt keine Buchung durch. Slicer-Plan und AMS-Reststand bleiben separate Buchungsoptionen.
+Die Berechnung verteilt das vom Slicer angegebene Filamentgewicht anhand der Extrusionswege. Sie berücksichtigt Werkzeugwechsel, Rückzüge, relative und absolute Extrusion sowie Positionsrücksetzungen. Ohne Gewichtsangabe dienen Durchmesser und Dichte als Grundlage. Fehlende Angaben werden mit 1,75 mm und Materialrichtwerten ergänzt, bei unbekanntem Material mit 1,24 g/cm³. Spülvorgänge, Startsequenzen und druckerspezifische Makros können die Schätzung beeinflussen.
+
+Während des Drucks und in Pausen zeigt Spulenwerk die Restmenge nach den abgeschlossenen Schichten vorläufig an. Erst am Ende wird gebucht. Bei Erfolg hat ein passender Slicer-Plan Vorrang vor der G-Code-Berechnung. Bei Abbruch oder Fehler berücksichtigt Spulenwerk nur abgeschlossene Schichten. Alternativ kann die aktivierte AMS-Schätzung greifen. Fehlen verlässliche Daten, bleibt ein Prüffall offen.
 
 ### Prüffälle
 
@@ -66,7 +70,7 @@ Der Server verbindet sich nach einem Neustart automatisch mit aktivierten Profil
 
 - **Einmaliger Slicer-Plan** – Vor dem nächsten Druck den exakten gemeldeten Drucknamen und die Slicer-Schätzung in ganzen Gramm für alle verwendeten Fächer eintragen. Der Plan gilt nur für den nächsten beobachteten Start. Ein übereinstimmender, vollständig beobachteter Druck mit erfolgreichem Abschluss bucht die geplanten Mengen ab. Dieser Weg funktioniert auch ohne AMS-Reststände.
 - **Optionale AMS-Schätzung** – Ohne Plan kann Spulenwerk bei aktivierter Option den Rückgang der gemeldeten Restprozente mit der Originalfüllung multiplizieren. Bei einer 1.000-g-Spule ergeben 65 auf 62 Prozent geschätzte 30 g. Die Spule muss bereits bei der Zuordnung eine eindeutige gemeldete RFID-Kennung haben. Fehlende, steigende oder auf null fallende Reststände sowie unklare Fachwechsel erlauben keine verlässliche Schätzung. Das gilt auch für Drucker, die kein aktives Fach melden.
-- **Prüffall** – Fehlen eindeutige Angaben, beginnt die Beobachtung mitten im Druck, wird der Druck abgebrochen oder die Verbindung unterbrochen, erfolgt kein automatischer Abzug. Unter **Historie** den Vorgang prüfen und den tatsächlichen Bestand bei Bedarf mit der Waage korrigieren. Ohne Start- und Endmeldung kann ein ganzer Druck unerkannt bleiben.
+- **Prüffall** – Fehlen eindeutige Angaben, beginnt die Beobachtung mitten im Druck oder die Verbindung unterbrochen, erfolgt kein automatischer Abzug. Unter **Historie** den Vorgang prüfen und den tatsächlichen Bestand bei Bedarf mit der Waage korrigieren. Ohne Start- und Endmeldung kann ein ganzer Druck unerkannt bleiben.
 
 Die Quellen **Slicer** und **AMS** in der Historie kennzeichnen Schätzwerte. Ein direkt gemessener Verbrauch pro Rolle steht im lokalen Statuskanal nicht zuverlässig zur Verfügung. Beim Wechsel der Spule oder des Druckauftrags gespeicherte Pläne prüfen. Bei laufendem Druck ist die Zuordnung gesperrt.
 

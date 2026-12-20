@@ -15,9 +15,9 @@ def preview_esp(record):
                 net=round(record["weight"] * 1000))
 
 
-def printer_usage(result, lines):
-    # Only uniquely mapped, completed jobs with per-roll estimates qualify.
-    if result != "Fertig" or not lines:
+def printer_usage(result, lines, *, partial=False):
+    # Partial amounts are allowed only after server-side printer validation.
+    if (result != "Fertig" and not partial) or not lines:
         return None
     if len({item.roll for item in lines}) != len(lines):
         return None

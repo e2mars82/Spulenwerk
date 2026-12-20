@@ -1,5 +1,12 @@
 # Versionsverlauf von Spulenwerk
 
+## 1.14.0
+
+- Auf Touchscreens wechselt eine Wischgeste zwischen Bestand und AMS. Beide Ansichten unterstützen mehrere Materialien per Checkbox.
+- Belegte AMS-Fächer zeigen die Restmenge mit direktem Zugriff auf die Spulendetails.
+- Die Live-Ansicht zeigt das vergrößerbare Vorschaubild aus der Druckdatei, sofern vorhanden.
+- Der Verbrauch wird erst bei Druckende gebucht. Bei Abbruch oder Fehler zählen die abgeschlossenen Schichten, sofern sich der Verbrauch eindeutig zuordnen lässt.
+
 ## 1.13.0
 
 - AMS zeigt einen ausgewählten Drucker mit Live-Status. Bei vorhandener FTPS-Druckdatei erscheinen virtuelle Verbrauchswerte je Layer, Filament und Fach. Eine manuelle Zuordnung für den laufenden Auftrag ist möglich.

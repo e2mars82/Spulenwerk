@@ -37,6 +37,7 @@ class Layers:
         self.report={}
         self.plan=None
         self.filename=None
+        self.image=None
         self.message=""
         self.mapping={}
         self.inferred={}
@@ -82,8 +83,12 @@ class Layers:
     def load(self,profile,code,report,cancel):
         plan=filename=None
         message=""
+        def preview(image):
+            with self.lock:
+                if image and not cancel.is_set():
+                    self.image=image
         try:
-            filename,plan=download(profile,code,report,cancel)
+            filename,plan=download(profile,code,report,cancel,preview)
         except AnalysisError as exc:
             message=str(exc)
         except ftplib.error_perm:
@@ -109,6 +114,24 @@ class Layers:
             if not values.keys()<=self.plan[1].keys() or any(v not in valid for v in values.values()):
                 raise HTTPException(422,"Nur bekannte Filamente und Fächer auswählen.")
             self.mapping=dict(values)
+
+    def settlement(self,state):
+        """Read the job before the terminal report clears its layer data."""
+        with self.lock:
+            if not self.plan or self.report.get("gcode_state") not in ACTIVE:
+                return None
+            for field in ("subtask_id","gcode_file","subtask_name"):
+                if state.get(field) and self.report.get(field) and state[field]!=self.report[field]:
+                    return None
+            if state.get("total_layer_num") and state["total_layer_num"]!=self.plan[0]:
+                return None
+            if state.get("gcode_state")=="FINISH":
+                return self.snapshot(self.plan[0])
+            # Some cancellation reports already reset layer_num to zero.
+            current=max(state.get("layer_num") or 0,self.report.get("layer_num") or 0)
+            if current>self.plan[0]:
+                return None
+            return self.snapshot(current-1) if current>1 else self.snapshot()
 
     def snapshot(self,layer=None,token=None):
         with self.lock:

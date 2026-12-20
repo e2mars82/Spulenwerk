@@ -1,8 +1,8 @@
 # Spulenwerk
 
-**Lokale Filamentverwaltung für den 3D-Druck · Version 1.13.0**
+**Lokale Filamentverwaltung für den 3D-Druck · Version 1.14.0**
 
-Oben wechselst du zwischen **Bestand** und **AMS**. Unter **Menü → Einstellungen** findest du Geräte, Daten, Spulen, Spulentypen und die Historie. **Papierkorb** und **Abmelden** stehen direkt im Menü.
+Wische im **Bestand** nach links zu **AMS** und dort nach rechts zurück. Bei geöffneten Menüs und Dialogen bleibt der Reiter aktiv. In beiden Ansichten kannst du im Materialfilter mehrere Materialien gleichzeitig ankreuzen. Unter **Menü → Einstellungen** findest du Geräte, Daten, Spulen, Spulentypen und die Historie. **Papierkorb** und **Abmelden** stehen direkt im Menü.
 
 [Aktuelle Filamentverwaltung.zip herunterladen](https://github.com/e2mars82/Spulenwerk/releases/latest/download/Filamentverwaltung.zip) · [Alle Versionen](https://github.com/e2mars82/Spulenwerk/releases)
 
@@ -27,7 +27,9 @@ Unter **Geräte → Drucker einrichten** startet automatisch eine 45 Sekunden la
 
 Im dritten Schritt **Live-Überwachung automatisch starten** wählen. Bambu Cloud kann aktiv bleiben, sofern die Firmware lokale Verbindungen zulässt. Spulenwerk sendet keine Druckerbefehle. Es liest den Status per MQTT und die aktuelle Druckdatei per FTPS.
 
-Unter **AMS** den Drucker auswählen. Bei eindeutig erkannter Druckdatei erscheinen Gesamtplan, virtueller Verbrauch und aktuelle Layer-Menge je Filament. **Layer und Fächer** zeigt einzelne Schichten und erlaubt die Zuordnung der Slicer-Filamente zu AMS-Fächern für diesen Auftrag. Die Vorschau verändert kein Spulengewicht.
+Unter **AMS** den Drucker auswählen. Bei eindeutig erkannter Druckdatei erscheinen Gesamtplan, virtueller Verbrauch und aktuelle Layer-Menge je Filament. **Layer und Fächer** zeigt einzelne Schichten und erlaubt die Zuordnung der Slicer-Filamente zu AMS-Fächern für diesen Auftrag. Enthält die Druckdatei ein Vorschaubild der gewählten Druckplatte, erscheint es in der Live-Ansicht. Tippe darauf, um es zu vergrößern. Unter jedem belegten AMS-Fach öffnet die Restmenge die Spulendetails im Bestand.
+
+Während des Drucks und in Pausen zeigt Spulenwerk die Restmenge nach den abgeschlossenen Schichten vorläufig an. Erst am Ende wird gebucht. Bei Erfolg hat ein passender Slicer-Plan Vorrang vor der G-Code-Berechnung. Bei Abbruch oder Fehler berücksichtigt Spulenwerk nur abgeschlossene Schichten. Alternativ kann die aktivierte AMS-Schätzung greifen. Fehlen verlässliche Daten, bleibt ein Prüffall offen.
 
 Offene Prüffälle kannst du überspringen, in der Historie wieder aufnehmen oder ohne Buchung abschließen.
 

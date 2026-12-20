@@ -90,6 +90,52 @@ async function refresh(background=false){
   if(id===requestId){loading=false;scheduleSync()}
  }
 }
+function materialMenu(id){
+ return `<details class="materialMenu" id="${id}"><summary aria-label="Material auswählen"><span>Alle Materialien</span></summary>
+ <div role="group" aria-label="Materialien"><button type="button">Alle Materialien</button><div></div></div></details>`
+}
+function selectedMaterials(menu,items){
+ const list=menu.querySelector('div>div')
+ const selected=()=>new Set([...list.querySelectorAll('input:checked')].map(box=>box.value))
+ const names=[...new Set(items.map(r=>r.material))].sort(collator.compare)
+ const signature=JSON.stringify(names)
+ if(menu.signature!==signature){
+  const keep=selected()
+  list.innerHTML=names.map(m=>`<label><input type="checkbox" value="${esc(m)}" ${keep.has(m)?'checked':''}>${esc(m)}</label>`).join('')||'Keine Materialien'
+  menu.signature=signature
+ }
+ const choices=selected()
+ menu.querySelector('summary span').textContent=choices.size?[...choices].join(', '):'Alle Materialien'
+ menu.querySelector('button').onclick=()=>{
+  list.querySelectorAll('input').forEach(box=>box.checked=false)
+  menu.dispatchEvent(new Event('input',{bubbles:true}))
+  menu.open=false
+ }
+ return choices
+}
+function positionMaterials(menu){
+ if(!menu.open)return
+ const rect=menu.querySelector('summary').getBoundingClientRect(),panel=menu.querySelector('div')
+ panel.style.left=Math.max(8,Math.min(rect.left,innerWidth-panel.offsetWidth-8))+'px'
+ const below=innerHeight-rect.bottom
+ const above=below<190&&rect.top>below
+ panel.style.maxHeight=Math.min(300,(above?rect.top:below)-14)+'px'
+ panel.style.top=(above?rect.top-panel.offsetHeight-5:rect.bottom+5)+'px'
+}
+document.addEventListener('toggle',e=>{
+ if(e.target.matches('details.materialMenu'))positionMaterials(e.target)
+},true)
+document.addEventListener('click',e=>{
+ for(const menu of document.querySelectorAll('.materialMenu[open]'))if(!menu.contains(e.target))menu.open=false
+})
+document.addEventListener('keydown',e=>{
+ const menu=$('.materialMenu[open]')
+ if(menu&&e.key==='Escape'){menu.open=false;menu.querySelector('summary').focus()}
+})
+for(const evt of ['resize','scroll'])window.addEventListener(evt,()=>{
+ const menu=$('.materialMenu[open]')
+ if(menu)positionMaterials(menu)
+},true)
 function bindStockPanels(){
  for(const button of document.querySelectorAll('#stockPanels button')){
   const id=button.getAttribute('aria-controls'),panel=document.getElementById(id)
@@ -118,6 +164,33 @@ function menuIcon(name){
  }
  return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`
 }
+let tabSwipe=null
+function swipeBlocked(){
+ return modal.open||$('#accountMenu[open],.materialMenu[open]')||!window.getSelection()?.isCollapsed
+}
+root.addEventListener('touchstart',e=>{
+ tabSwipe=null
+ if(!['Bestand','AMS'].includes(page)||e.touches.length!==1||swipeBlocked())return
+ if(e.target.closest('header,input,select,textarea,button,label,a,summary,[draggable=true],.splitHandle,[role=separator]'))return
+ const t=e.touches[0]
+ if(t.clientX<16||t.clientX>innerWidth-16)return
+ tabSwipe={page,x:t.clientX,y:t.clientY,id:t.identifier,time:e.timeStamp}
+},{passive:true})
+root.addEventListener('touchmove',e=>{
+ if(!tabSwipe)return
+ const t=e.touches[0]
+ if(e.touches.length!==1||Math.abs(t.clientY-tabSwipe.y)>Math.max(14,Math.abs(t.clientX-tabSwipe.x)*0.65))tabSwipe=null
+},{passive:true})
+root.addEventListener('touchcancel',()=>{tabSwipe=null},{passive:true})
+root.addEventListener('touchend',e=>{
+ const start=tabSwipe
+ tabSwipe=null
+ if(!start||start.page!==page||e.touches.length||e.timeStamp-start.time>750||swipeBlocked())return
+ const t=e.changedTouches[0], dx=t.clientX-start.x
+ if(t.identifier!==start.id||Math.abs(dx)<Math.max(60,Math.min(innerWidth*.2,110))||Math.abs(dx)<1.6*Math.abs(t.clientY-start.y))return
+ const target=dx<0?'AMS':'Bestand'
+ if(page!==target)$('header nav [data-action="'+target+'"]')?.click()
+},{passive:true})
 function navigation(){
  const tabs=['Bestand','AMS']
  const settings=['Geräte','Daten','Spulen','Spulentypen','Historie']
@@ -164,7 +237,7 @@ function render(update,printerChange){
  <div id="summaryStats"></div>
  <div class="filters" id="stockFilters"><input id="search" type="search" placeholder="Rolle, Farbe, NFC oder Ort suchen …" aria-label="Suche">
  <select id="makerFilter" aria-label="Hersteller"></select>
- <select id="material" aria-label="Material"></select>
+ ${materialMenu('material')}
  <select id="status" aria-label="Status">${options(['Aktiv','Niedrig','Archiv'])}</select>
  <select id="order" aria-label="Sortierung">${options(['Neueste zuerst','Restmenge ↑','Hersteller A–Z','Hersteller Z–A','Lagerort'])}</select></div>
  <div id="bulk"><label><input type="checkbox" id="pickAll"> Alle Treffer</label>
@@ -175,7 +248,7 @@ function render(update,printerChange){
  }
  $('#summaryStats').innerHTML=`<div class="stats">${[['Aktive Rollen',active.length],['Nettobestand',gram(known.reduce((s,r)=>s+r.net,0))],['Niedriger Bestand',active.filter(low).length],['Druckaufträge',jobs.length]].map(([t,v])=>`<article>${t}<strong>${v}</strong></article>`).join('')}</div>
  ${known.length<active.length?'<p>Rollen mit unbekanntem Gewicht sind im Nettobestand nicht enthalten.</p>':''}`
- for(const [selector,key,title] of [['#makerFilter','maker','Alle Hersteller'],['#material','material','Alle Materialien']]){
+ for(const [selector,key,title] of [['#makerFilter','maker','Alle Hersteller']]){
   const field=$(selector),previous=field.value,values=[...new Set(rolls.map(r=>r[key]))].sort(collator.compare)
   if(field.dataset.values!==JSON.stringify(values)){
    field.innerHTML='<option value="">'+title+'</option>'+options(values)
@@ -270,11 +343,11 @@ function trimSelection(list){
  for(const [id,v] of picked)if(versions.get(id)!==v)picked.delete(id)
 }
 function cards(){
- const q=$('#search').value.toLowerCase(),m=$('#material').value,s=$('#status').selectedIndex,o=$('#order').selectedIndex
+ const q=$('#search').value.toLowerCase(),m=selectedMaterials($('#material'),rolls),s=$('#status').selectedIndex,o=$('#order').selectedIndex
  const maker=$('#makerFilter').value
- const filters=[q,m,s,maker].filter(Boolean).length
+ const filters=[q,m.size,s,maker].filter(Boolean).length
  $('#filterCount').textContent=filters?' · '+filters+' aktiv':''
- const list=rolls.filter(r=>!!r.archived===(s===2)&&(s!==1||low(r))&&(!m||m===r.material)&&(!maker||maker===r.maker)&&('#'+r.id+' '+[r.material,r.maker,r.shade,r.nfc,r.location,r.color].join(' ')).toLowerCase().includes(q))
+ const list=rolls.filter(r=>!!r.archived===(s===2)&&(s!==1||low(r))&&(!m.size||m.has(r.material))&&(!maker||maker===r.maker)&&('#'+r.id+' '+[r.material,r.maker,r.shade,r.nfc,r.location,r.color].join(' ')).toLowerCase().includes(q))
  if(o===1)list.sort((a,b)=>(a.net??Infinity)-(b.net??Infinity))
  if(o===2||o===3)list.sort((a,b)=>(o===2?1:-1)*collator.compare(a.maker,b.maker))
  if(o===4)list.sort((a,b)=>collator.compare(a.location,b.location))
@@ -568,6 +641,15 @@ document.addEventListener('click',async e=>{
  if(a==='close')modal.close()
  else if(a==='logout'){await api('logout',{});location.reload()}
  else if(a==='new'||a==='edit')editor(r)
+ else if(a==='stock-roll'){
+  page='Bestand'
+  await refresh()
+  if(page!=='Bestand')return
+  const current=roll(id)
+  if(!current)return notice('Spule nicht mehr vorhanden.')
+  if(current.archived){$('#status').value='Archiv';cards()}
+  rollDetails(current)
+ }
  else if(a==='detail')rollDetails(r)
  else if(a==='nfc-scan')nfcMenu()
  else if(a==='nfc-link')nfcMenu(r.nfc)

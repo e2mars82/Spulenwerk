@@ -28,7 +28,7 @@ import re
 import scales
 import scale_store
 
-VERSION = "1.13.0"
+VERSION = "1.14.0"
 
 DB = Path(os.getenv("DATA_DIR", "data")) / "bestand.sqlite"
 MIGRATIONS = ["""
@@ -624,7 +624,7 @@ def book_in_db(db,e,source=None):
         raise HTTPException(400, "Wiegung bestätigen.")
     issue = None
     changes = []
-    if e.kind == "Druck" and printer_usage(e.result, e.lines) is None:
+    if e.kind == "Druck" and printer_usage(e.result, e.lines, partial=source in ("G-Code","AMS")) is None:
         issue = "Druck oder Zuordnung unklar. Verbrauch je Rolle prüfen."
     elif e.kind != "Druck" and len(e.lines) != 1:
         raise HTTPException(400, "Genau eine Rolle auswählen.")
@@ -697,16 +697,18 @@ def printer_cipher():
 link = scales.Link(database,printer_cipher)
 
 
-def finish_job(db,row,job,state,session,status):
+def finish_job(db,row,job,state,session,status,analysis=None):
     label=(row["name"]+" · "+(job["name"] or "Druck"))[:120]
     outcome={"FINISH":"Fertig","FAILED":"Fehler"}.get(status,"Abbruch")
-    lines,issue=(printer_watch.usage(db,job,state,session) if status=="FINISH"
-                 else ([],"Druck abgebrochen oder fehlgeschlagen. Verbrauch prüfen."))
+    completed=status=="FINISH"
+    lines,issue=printer_watch.usage(db,job,state,session,analysis,completed)
     if lines:
-        event=Event(id=job["id"],kind="Druck",title=label,lines=lines)
+        source=("Slicer" if completed and job["settings"].get("grams")
+                else "G-Code" if analysis and analysis.get("used") else "AMS")
+        event=Event(id=job["id"],kind="Druck",title=label,lines=lines,result=outcome)
         db.execute("SAVEPOINT consumption")
         try:
-            book_in_db(db,event,"Slicer" if job["settings"].get("grams") else "AMS")
+            book_in_db(db,event,source)
         except HTTPException as error:
             db.execute("ROLLBACK TO consumption")
             issue=error.detail
@@ -718,7 +720,7 @@ def finish_job(db,row,job,state,session,status):
                    (job["id"],label,outcome,json.dumps(dict(source="MQTT",lines=[])),issue))
 
 
-def track_print(profile,state,previous,session):
+def track_print(profile,state,previous,session,analysis=None):
     status=state.get("gcode_state")
     active=status in ("RUNNING","PAUSE","PAUSED")
     if not active and status not in ("FINISH","FAILED","IDLE","CANCELLED","CANCELED"):
@@ -742,7 +744,7 @@ def track_print(profile,state,previous,session):
             printer_watch.observe(job,state)
         elif job:
             printer_watch.observe(job,state)
-            finish_job(db,row,job,state,session,status)
+            finish_job(db,row,job,state,session,status,analysis)
             job=None
         encoded=json.dumps(job) if job else None
         if encoded!=row["active_job"]:
@@ -766,6 +768,17 @@ def found_printers():
 @app.get("/api/printers/live")
 def live_printers():
     return streams.status()
+
+
+@app.get("/api/printers/{pid}/preview/{token}")
+def printer_preview(pid:int,token:str):
+    with streams.lock:
+        monitor=streams.layers.get(pid)
+        if monitor and streams.live.get(pid,{}).get("online"):
+            with monitor.lock:
+                if monitor.token==token and monitor.image:
+                    return Response(monitor.image,media_type="image/png")
+    raise HTTPException(404,"Keine aktuelle Druckvorschau.")
 
 
 class ToolSlots(BaseModel):

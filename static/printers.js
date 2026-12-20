@@ -1,4 +1,17 @@
 let printers=[],liveReports={},printerTimer
+function previewImage(p,live){
+ if(!live?.online||!live.preview)return ''
+ return btn('printer-preview:'+p.id,`<img alt="Druckvorschau vergrößern" src="/api/printers/${p.id}/preview/${encodeURIComponent(live.preview)}">`,'previewButton')
+}
+function updateLiveBox(box,html){
+ if(box.lastHtml===html)return
+ const template=document.createElement('template')
+ template.innerHTML=html
+ const before=box.querySelector('.previewButton img'),after=template.content.querySelector('.previewButton img')
+ if(before&&after&&before.getAttribute('src')===after.getAttribute('src'))after.replaceWith(before)
+ box.replaceChildren(template.content)
+ box.lastHtml=html
+}
 function devicesView(){
  clearTimeout(printerTimer)
  if(printers.some(p=>p.monitor))printerTimer=setTimeout(refreshPrinters,0)
@@ -15,11 +28,11 @@ async function refreshPrinters(){
   if($('#amsBoard'))paintAMS()
   for(const p of printers.filter(p=>p.monitor)){
    const box=$('#live-'+p.id)
-   if(box)box.innerHTML=telemetry(p)
+   if(box)updateLiveBox(box,telemetry(p))
   }
  }catch{
   if($('#amsBoard'))paintAMS(true)
-  for(const box of document.querySelectorAll('[id^="live-"]'))box.textContent='Aktualisierung fehlgeschlagen.'
+  for(const box of document.querySelectorAll('[id^="live-"]'))updateLiveBox(box,'Aktualisierung fehlgeschlagen.')
  }finally{
   clearTimeout(printerTimer)
   if($('#printers,#amsBoard'))printerTimer=setTimeout(refreshPrinters,3000)
@@ -43,8 +56,8 @@ function telemetry(p){
  const details=[states[r.gcode_state]||r.gcode_state,r.subtask_name||r.gcode_file,r.mc_percent!=null?r.mc_percent+' %':'',r.mc_remaining_time!=null?'Restzeit '+r.mc_remaining_time+' min':'',r.nozzle_temper!=null?'Düse '+r.nozzle_temper+' °C':'',r.bed_temper!=null?'Bett '+r.bed_temper+' °C':''].filter(Boolean)
  const checked=p.monitor?live?.checked:p.checked?.replace(' ','T')+'Z'
  const slots=new Set([...Object.keys(r.slots||{}),...Object.keys(p.mapping?.slots||{})])
- return `<strong class="${issue?'warn':''}">${esc(status)}</strong>
- <p>${esc(issue||details.join(' · ')||(live?.online?'Warte auf einen Druckbericht.':''))}</p>
+ return `<div class="liveSummary"><div><strong class="${issue?'warn':''}">${esc(status)}</strong>
+ <p>${esc(issue||details.join(' · ')||(live?.online?'Warte auf einen Druckbericht.':''))}</p></div>${previewImage(p,live)}</div>
  ${r.mc_percent!=null?`<progress max="100" value="${Math.max(0,Math.min(100,Number(r.mc_percent)||0))}"></progress>`:''}
  ${checked&&checked!=='undefinedZ'?`<p>Letzter Status · ${new Date(checked).toLocaleString('de-DE')}</p>`:''}
  ${[...slots].map(k=>{
@@ -101,6 +114,11 @@ function mapSlots(p){
 }
 async function printerAction(action,id,button){
  const p=printers.find(x=>x.id==id)
+ if(action==='printer-preview'){
+  const image=button.querySelector('img')
+  if(p&&image)show(esc(p.name)+' · Druckvorschau',`<img class="printPreview" alt="Druckvorschau" src="${esc(image.getAttribute('src'))}">`)
+  return
+ }
  if(action==='printer-map')return mapSlots(p)
  if(action==='printer-layers')return layerDialog(p)
  if(action==='printer-new'||action==='printer-edit')return printerWizard(p)

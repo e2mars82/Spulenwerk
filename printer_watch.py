@@ -157,14 +157,14 @@ def observe(job,state):
             job["remaining"][k]=now.get("remain")
 
 
-def usage(db,job,state,session):
+def usage(db,job,state,session,analysis=None,completed=True):
     settings=job["settings"]
     slots=settings.get("slots",{})
     if not job["complete"] or job["session"]!=session or job["invalid"]:
         return [],"Druck nur teilweise beobachtet oder Spule gewechselt."
     if job["task"] and state.get("subtask_id") not in ("",None,job["task"]):
         return [],"Auftragskennung hat sich geändert."
-    grams=settings.get("grams",{})
+    grams=settings.get("grams",{}) if completed else {}
     if grams:
         if title(state)!=settings["title"] or job["name"]!=settings["title"] or not set(job["used"])<=grams.keys():
             return [],"Druckname oder verwendete Fächer passen nicht zum Slicer-Plan."
@@ -173,6 +173,23 @@ def usage(db,job,state,session):
             if tag and state["slots"].get(key,{}).get("tag")!=tag:
                 return [],"Spule seit Erstellung des Slicer-Plans gewechselt."
         amounts={k:g*1000 for k,g in grams.items()}
+    elif analysis and analysis.get("used",0)>0:
+        amounts={}
+        for item in analysis["rows"]:
+            amount=item["used"]
+            if not amount:
+                continue
+            key=item["slot"]
+            if not key or key not in slots:
+                return [],"Verbrauchtes Filament keinem belegten Fach zugeordnet."
+            tag=settings.get("tags",{}).get(key)
+            if tag and state["slots"].get(key,{}).get("tag")!=tag:
+                return [],"AMS-Tag stimmt nicht mit der gespeicherten Zuordnung überein."
+            amounts[key]=amounts.get(key,0)+amount
+        if completed and not set(job["used"])<=amounts.keys():
+            return [],"Beobachtete Fächer passen nicht zum G-Code."
+        if not amounts or max(amounts.values())>1_000_000_000:
+            return [],"G-Code-Verbrauch unplausibel."
     elif settings.get("estimate") and job["used"]:
         amounts={}
         for k in job["used"]:
@@ -257,7 +274,11 @@ class Streams:
             data=copy.deepcopy(self.live)
             for pid,item in data.items():
                 if item.get("online") and pid in self.layers:
-                    item["consumption"]=self.layers[pid].snapshot()
+                    monitor=self.layers[pid]
+                    with monitor.lock:
+                        item["consumption"]=monitor.snapshot()
+                        if monitor.image:
+                            item["preview"]=monitor.token
             return data
 
     def run(self,row,stop,layers):
@@ -288,7 +309,9 @@ class Streams:
                 delay=3
                 merge(state,msg)
                 if state!=previous:
-                    self.track(row,state,previous,session)
+                    terminal=state.get("gcode_state") in ("FINISH","FAILED","IDLE","CANCELLED","CANCELED")
+                    analysis=layers.settlement(state) if terminal else None
+                    self.track(row,state,previous,session,analysis)
                     if row.get("fingerprint") and not stop.is_set():
                         layers.observe(row,code,state)
                     previous=copy.deepcopy(state)

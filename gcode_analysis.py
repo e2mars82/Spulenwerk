@@ -1,20 +1,91 @@
 """Read the sliced plate without extracting any paths. Quantities in mg."""
+import base64
+import io
 import math
 import re
 import zipfile
 from bisect import bisect_right
 from collections import defaultdict
 from xml.etree import ElementTree as ET
+from PIL import Image
 
 
 class AnalysisError(ValueError):
     pass
 
 
-def read_job(file, report, stop):
+def thumbnail(raw):
+    # Decode only raster images, discard metadata and cap memory and output size.
+    try:
+        with Image.open(io.BytesIO(raw),formats=("PNG","JPEG","WEBP")) as img:
+            if img.width*img.height>4096**2:
+                return None
+            img.thumbnail((640,640))
+            buf=io.BytesIO()
+            clean=img.convert("RGBA")
+            clean.info.clear()
+            clean.save(buf,format="PNG")
+            return buf.getvalue()
+    except (OSError,ValueError,SyntaxError,Image.DecompressionBombError):
+        return None
+
+
+def embedded_preview(stream):
+    # Slicers can include both an icon and a larger thumbnail in the header.
+    images=[]
+    block=None
+    for line in stream.read(4*1024**2).splitlines():
+        if not line.startswith(b";"):
+            continue
+        text=line[1:].strip()
+        if text.lower().startswith(b"thumbnail"):
+            match=re.match(rb"thumbnail(?:_jpg|_png|_jpeg)? begin (\d{1,5})x(\d{1,5})",text,re.I)
+            if match:
+                block=bytearray()
+                area=int(match[1])*int(match[2])
+            elif block is not None and text.lower().endswith(b" end"):
+                images.append((area,block))
+                block=None
+                if len(images)>=8:
+                    break
+        elif block is not None:
+            block.extend(text)
+    for _,data in sorted(images,reverse=True):
+        try:
+            image=thumbnail(base64.b64decode(data,validate=True))
+            if image:
+                return image
+        except ValueError:
+            continue
+
+
+def plate_preview(package,plate):
+    idx=re.search(r"\d+",plate.filename)[0]
+    paths={i.filename.lower():i for i in package.infolist()}
+    stems=[f"metadata/plate_{idx}",f"metadata/plate_{idx}_small",f"metadata/top_{idx}"]
+    if sum(name.endswith(".gcode") for name in paths)==1:
+        stems+=["metadata/thumbnail","auxiliaries/.thumbnails/thumbnail_3mf"]
+    for stem in stems:
+        for ext in (".png",".jpg",".jpeg",".webp"):
+            entry=paths.get(stem+ext)
+            if entry and entry.file_size<=5*1024**2:
+                try:
+                    image=thumbnail(package.read(entry))
+                    if image:
+                        return image
+                except (zipfile.BadZipFile,OSError,RuntimeError):
+                    continue
+    with package.open(plate) as stream:
+        return embedded_preview(stream)
+
+
+def read_job(file, report, stop,preview=None):
     file.seek(0)
     if not zipfile.is_zipfile(file):
         file.seek(0)
+        if preview:
+            preview(embedded_preview(file))
+            file.seek(0)
         return parse(file, {}, stop)
     with zipfile.ZipFile(file) as package:
         plates = [i for i in package.infolist() if re.fullmatch(r"(?:Metadata/)?plate_\d+\.gcode",i.filename,re.I)]
@@ -26,6 +97,8 @@ def read_job(file, report, stop):
         plate = plates[0]
         if plate.file_size>512*1024**2:
             raise AnalysisError("G-Code größer als 512 MiB.")
+        if preview:
+            preview(plate_preview(package,plate))
         meta = {}
         name = "Metadata/slice_info.config"
         if name in package.namelist() and package.getinfo(name).file_size<2**20:

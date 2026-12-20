@@ -100,7 +100,7 @@ def locate(ftp,report,stop):
     raise AnalysisError("Keine eindeutige Druckdatei im Hauptordner oder in /cache. Dateiname und SD-Karte prüfen.")
 
 
-def download(profile,code,report,stop):
+def download(profile,code,report,stop,preview=None):
     with tempfile.TemporaryFile() as file:
         ftp=PrinterFTP(profile["ip"],profile["fingerprint"])
         try:
@@ -112,4 +112,4 @@ def download(profile,code,report,stop):
             ftp.close()
         if path.lower().endswith(".3mf") and not file.tell():
             raise AnalysisError("Leere Druckdatei.")
-        return path.rsplit("/",1)[-1],read_job(file,report,stop)
+        return path.rsplit("/",1)[-1],read_job(file,report,stop,preview)

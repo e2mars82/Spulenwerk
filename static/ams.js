@@ -18,15 +18,22 @@ function amsSlot(p,key,report,usage){
  const info=id?`#${id} ${sp&&!sp.archived?sp.shade:'prüfen'}`:'Zuordnen'
  const rows=usage?.rows?.filter(row=>row.slot===key)||[]
  const sum=k=>virtualMass(rows.reduce((total,row)=>total+row[k],0))
- return `<button type="button" class="amsSlot" data-key="${key}" data-printer="${p.id}" data-version="${p.map_version}" ${locked?'disabled':''}
+ const virtual=!!(rows.length&&!usage.finished&&['RUNNING','PAUSE','PAUSED'].includes(report.gcode_state))
+ const used=virtual?rows.reduce((total,row)=>total+row.used,0):0
+ const remaining=sp?.net==null?'unbekannt':gram(Math.max(0,sp.net-used))
+ return `<div class="amsCell"><button type="button" class="amsSlot" data-key="${key}" data-printer="${p.id}" data-version="${p.map_version}" ${locked?'disabled':''}
  title="${esc(slotLabel(key)+' · '+slotDetails(tray)+' · '+info)}">
  <span class="amsTile ${color?'':'blank'}" style="background-color:${color||'var(--bg)'};color:${amsInk(color)}">
  <b>${esc(material)}</b>
  <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M4 13.8V18h4.2L20 6.2 15.8 2zM3 21h18v2H3z"/></svg></span>
  <b>${report.current===key?'● ':''}${label}</b>
- <span>${sp?`<i style="background:${amsColor(sp.color)}"></i>`:''}${esc(info)}</span>
- ${rows.length?`<small class="vSlot">${sum('used')} von ${sum('total')}${usage.finished?'':'<br>Layer '+sum('current')}</small>`:''}
- ${p.mapping.grams?.[key]?'<small>Plan · '+p.mapping.grams[key]+' g</small>':''}</button>`
+ ${sp?'':'<span>'+esc(info)+'</span>'}
+ </button>
+ ${sp?`<button type="button" class="stockLink" data-action="stock-roll:${sp.id}" title="Spule #${sp.id} im Bestand öffnen">
+ <span><i style="background:${amsColor(sp.color)}"></i>${esc(info)}</span>
+ <b>${remaining}</b><small>${virtual?'Virtuell':'Bestand'}</small></button>`:''}
+ ${rows.length?`<small class="vSlot">Verbraucht<br>${sum('used')}${usage.finished?'':'<br>Layer<br>'+sum('current')}</small>`:''}
+ ${p.mapping.grams?.[key]?'<small>Plan · '+p.mapping.grams[key]+' g</small>':''}</div>`
 }
 function virtualMass(mg){
  return mg>0&&mg<1000?mg+' mg':gram(mg)
@@ -45,8 +52,8 @@ function printUsage(p,live){
  if(!status)return ''
  if(!v&&['FINISH','IDLE','FAILED'].includes(r.gcode_state))return `<p>${status}</p>`
  const layer=v?.finished?v.count:r.layer_num,count=r.total_layer_num||v?.count
- return `<section class="virtual"><div class="row"><strong>● ${status}</strong><b>${layer!=null?'Layer '+layer+(count?' / '+count:''):''}</b></div>
- <div>${esc(r.subtask_name||v?.file||r.gcode_file)} ${r.mc_percent!=null?' · '+esc(r.mc_percent)+' %':''}</div>
+ return `<section class="virtual"><div class="liveSummary"><div><div class="row"><strong>● ${status}</strong><b>${layer!=null?'Layer '+layer+(count?' / '+count:''):''}</b></div>
+ <div>${esc(r.subtask_name||v?.file||r.gcode_file)} ${r.mc_percent!=null?' · '+esc(r.mc_percent)+' %':''}</div></div>${previewImage(p,live)}</div>
  ${v?.rows?`<progress value="${v.done}" max="${v.count}"></progress>
  <div class="vStats"><span>Bisher<b>${virtualMass(v.used)}</b></span><span>Dieser Layer<b>${v.current&&!v.finished?virtualMass(v.layerMg):'–'}</b></span><span>Gesamtplan<b>${virtualMass(v.total)}</b></span></div>
  <small>Virtuell bis Layer ${v.done} · Ø ${virtualMass(Math.round(v.total/v.count))} je Layer</small>
@@ -66,7 +73,7 @@ function layerDialog(p){
  show('Virtueller Verbrauch · '+esc(p.name),`<p>${esc(v.file)} · ${v.count} Layer</p>
  <label>Layer ansehen<input id="inspectLayer" type="number" min="1" max="${v.count}" value="${v.finished?v.count:v.current||1}"></label>
  <div id="layerResult"></div>
- <h3>Fächer für diesen Druck</h3><p>Die Auswahl gilt nur für die Schätzung. Bestand und Drucker bleiben unverändert.</p>
+ <h3>Fächer für diesen Druck</h3><p>Die Auswahl bestimmt, welcher Spule der berechnete Verbrauch bei Druckende oder Abbruch zugeordnet wird. Ein passender Slicer-Plan hat bei erfolgreichem Abschluss Vorrang.</p>
  ${v.rows.map(row=>`<label class="vTool">${toolMaterial(p,row)} · ${esc(row.source)}
  <select data-tool="${row.tool}"><option value="">Automatisch${row.via==='Manuell'?'':' · '+esc(row.via)}</option>
  ${slots.map(k=>`<option value="${k}" ${row.slot===k&&row.via==='Manuell'?'selected':''}>${slotLabel(k)} · ${esc(live.report.slots?.[k]?.material||'')}${p.mapping.slots?.[k]?' #'+p.mapping.slots[k]:''}</option>`).join('')}</select>
@@ -179,10 +186,7 @@ function paintAMS(failed=false){
  if(!board||amsDrag)return
  const current=selectedPrinter(failed)
  const html=current?amsPrinter(current,failed):'<article><p>Noch kein Drucker eingerichtet.</p>'+btn('printer-new','＋ Drucker einrichten','primary')+'</article>'
- if(board.lastHtml!==html){
-  board.innerHTML=html
-  board.lastHtml=html
- }
+ updateLiveBox(board,html)
 }
 function amsInventory(){
  const list=$('#amsList')
@@ -191,6 +195,7 @@ function amsInventory(){
  const used=new Map()
  for(const p of printers)for(const [key,id] of Object.entries(p.mapping.slots||{}))used.set(id,p.name+' · '+slotLabel(key))
  const active=rolls.filter(r=>!r.archived)
+ const materials=selectedMaterials($('#amsMaterials'),active)
  const filters=[...document.querySelectorAll('#amsFilters select')]
  const value=(r,key)=>key==='shade'?r.shade||r.color:r[key]
  for(const field of filters){
@@ -202,10 +207,10 @@ function amsInventory(){
    if(values.includes(previous))field.value=previous
   }
  }
- const items=active.filter(r=>filters.every(f=>!f.value||value(r,f.dataset.key)===f.value)&&
+ const items=active.filter(r=>(!materials.size||materials.has(r.material))&&filters.every(f=>!f.value||value(r,f.dataset.key)===f.value)&&
   `#${r.id} ${r.maker} ${r.material} ${r.shade} ${r.color} ${r.nfc||''} ${r.location||''}`.toLowerCase().includes(query))
  $('#amsCount').textContent=items.length+' / '+active.length
- $('#amsReset').disabled=!query&&!filters.some(f=>f.value)
+ $('#amsReset').disabled=!query&&!materials.size&&!filters.some(f=>f.value)
  if(!items.some(r=>r.id===amsSelected))amsSelected=null
  const html=items.map(r=>`<button class="amsRoll" draggable="true" data-roll="${r.id}" aria-pressed="${amsSelected===r.id}">
  <i style="--filament:${amsColor(r.color)||'var(--muted)'}"></i><span>${esc(r.material+' '+r.shade)}
@@ -339,7 +344,7 @@ function renderAMS(view,update){
   view.innerHTML=`<p>Ziehe eine Spule auf ein Fach oder tippe erst die Spule und dann das Fach an. Über den Stift kannst du die Zuordnung ändern oder lösen.</p>
   <div class="amsLayout"><article class="amsShelf"><div class="row"><h2>Aktive Spulen</h2><small id="amsCount"></small></div>
   <div id="amsFilters"><input id="amsSearch" type="search" aria-label="Spulen suchen" placeholder="Nummer, NFC, Lagerort …">
-  <select data-key="material" aria-label="Alle Materialien"></select>
+  ${materialMenu('amsMaterials')}
   <select data-key="shade" aria-label="Alle Farben"></select>
   <select data-key="maker" aria-label="Alle Hersteller"></select>
   <button id="amsReset">Zurücksetzen</button></div>
@@ -348,7 +353,8 @@ function renderAMS(view,update){
   amsSplitter($('.amsLayout'),'ams.shelfWidth',34,22,60)
   $('#amsFilters').oninput=amsInventory
   $('#amsReset').onclick=()=>{
-   for(const field of document.querySelectorAll('#amsFilters input,#amsFilters select'))field.value=''
+   for(const field of document.querySelectorAll('#amsSearch,#amsFilters select'))field.value=''
+   $('#amsMaterials').querySelectorAll('input').forEach(box=>box.checked=false)
    amsInventory()
   }
   $('#amsPrinterSelect').onchange=e=>{
