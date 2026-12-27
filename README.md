@@ -8,6 +8,30 @@ Unter **Bestand → Filter → Restgewicht** setzt der linke Griff die Untergren
 
 [Aktuelle Filamentverwaltung.zip herunterladen](https://github.com/e2mars82/Spulenwerk/releases/latest/download/Filamentverwaltung.zip) · [Alle Versionen](https://github.com/e2mars82/Spulenwerk/releases)
 
+## Einblicke in Spulenwerk
+
+Aktuelle Oberfläche von Spulenwerk 1.23.10. Die folgenden Aufnahmen zeigen einen Beispielbestand mit simuliertem AMS-Drucker; es werden keine persönlichen Daten verwendet.
+
+### Weboberfläche
+
+**Filamentbestand** – Kennzahlen, Material- und Herstellerfilter, Restgewicht, Lagerwert und Rollenübersicht.
+
+![Weboberfläche: Filamentbestand](docs/screenshots/web-bestand.png)
+
+**AMS-Ansicht** – Belegung der Fächer, Farben, Füllstände und Restmengen sowie Zuordnung der aktiven Rollen.
+
+![Weboberfläche: AMS-Ansicht](docs/screenshots/web-ams.png)
+
+### Android-App (1.3.1)
+
+Die Android-App stellt dieselbe responsive Spulenwerk-Oberfläche in einer WebView dar. Die Mobilansichten hier wurden mit der aktuellen Weboberfläche in einem Android-WebView-Viewport aufgenommen; sie zeigen keine native NFC-Hardwarefunktion.
+
+<p align="center">
+  <img src="docs/screenshots/app-bestand.png" alt="Mobile App-Ansicht: Filamentbestand" width="310">
+  <img src="docs/screenshots/app-ams.png" alt="Mobile App-Ansicht: AMS-Belegung" width="310">
+</p>
+
+
 Im Reiter **AMS** kannst du ein Fach antippen und in der Android-App direkt den NFC-Tag der Spule scannen. Alternativ nach Hersteller und Farbe filtern und die Spule zum Fach ziehen. Die Zuordnung bleibt in Spulenwerk. Die Zuordnung ändert keine Druckereinstellungen.
 
 Wie viel Filament ist noch auf der Spule und wo liegt sie? Spulenwerk verwaltet einzelne Rollen im Heimnetz. Beim Scannen einer NFC-Kennung öffnet sich die passende Spule mit Foto, Restgewicht und Lagerort. Für einen unbekannten Tag öffnet sich die Neuanlage mit vorausgefüllter Kennung.
