@@ -1,6 +1,7 @@
-"""Read-only LAN MQTT. Subscribe exclusively to the printer's report topic."""
+"""Local status monitoring. Only pushall may be sent to the request topic."""
 import hashlib
 import json
+import logging
 import re
 import socket
 import ssl
@@ -71,7 +72,7 @@ def identify(address: PrinterAddress):
     raise ConnectionFailure("Keine eindeutige Seriennummer im Zertifikat. Bitte manuell eingeben.")
 
 
-def read_status(ip, serial, code, pin, *, stop=None, receive=None):
+def read_status(ip, serial, code, pin, *, stop=None, receive=None, log_message=None, pushall=False):
     topic = f"device/{serial}/report"
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, reconnect_on_failure=False)
     client.connect_timeout = 4
@@ -100,13 +101,28 @@ def read_status(ip, serial, code, pin, *, stop=None, receive=None):
         nonlocal subscribed, failure
         if not reasons or reasons[0].is_failure:
             failure = "Statuskanal abgelehnt. Seriennummer und Zugriffsrechte prüfen."
-        else:
+        elif not subscribed:
             subscribed = True
             if receive:
                 receive({},fingerprint)
+            if pushall:
+                request_status(client)
+
+    def request_status(client):
+        if not subscribed or (stop and stop.is_set()):
+            return
+        payload=json.dumps({"pushing":{"sequence_id":"0","command":"pushall",
+                                      "version":1,"push_target":1}},separators=(",",":"))
+        sent=client.publish(f"device/{serial}/request",payload,qos=0,retain=False)
+        if sent.rc!=mqtt.MQTT_ERR_SUCCESS:
+            logging.warning("MQTT pushall konnte nicht gesendet werden. Warte auf Statusberichte.")
 
     def message(client, userdata, msg):
-        if msg.topic != topic or msg.retain or len(msg.payload)>1048576:
+        if msg.topic != topic:
+            return
+        if log_message:
+            log_message(msg)
+        if msg.retain or len(msg.payload)>1048576:
             return
         try:
             data = json.loads(msg.payload)
@@ -117,7 +133,8 @@ def read_status(ip, serial, code, pin, *, stop=None, receive=None):
             return
         result["received"] = True
         if receive:
-            receive(report,fingerprint)
+            if receive(report,fingerprint) is True:
+                request_status(client)
         else:
             import printer_watch
             printer_watch.merge(result,report)

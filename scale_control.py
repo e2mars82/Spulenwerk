@@ -9,7 +9,7 @@ from urllib.parse import quote, urlsplit
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from scale_store import encode, snapshot
+from scale_store import encode, snapshot, set_owner
 
 
 class Report(BaseModel):
@@ -69,12 +69,13 @@ class Controls:
         report = Report.model_validate_json(body)
         with self.lock:
             with self.database() as db:
-                scale = db.execute("SELECT imported FROM scales WHERE device=?", (device,)).fetchone()
+                scale = db.execute("SELECT imported,owner FROM scales WHERE device=?", (device,)).fetchone()
                 if not scale:
                     return 403, None, b""
                 compare = scale["imported"] and report.writable and bool(report.revision)
                 if compare:
-                    token = db.execute("SELECT token FROM ui_revision").fetchone()[0]
+                    set_owner(db,scale["owner"])
+                    token = (scale["owner"],db.execute("SELECT token FROM stock_revision WHERE owner=current_owner()").fetchone()[0])
                     if token != self.inventory_token:
                         try:
                             self.inventory_tag = snapshot(db)[1].strip('"')

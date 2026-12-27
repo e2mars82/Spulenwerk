@@ -19,44 +19,58 @@ function scalePanel(panel){
       <h3>Hersteller</h3><p>${esc(data.makers.join(', '))}</p>
       <h3>Materialien</h3><p>${esc(data.materials.join(', '))}</p>`)
   }
+  pairingPanel(panel,'scales',info,start,near,linked,updateScales)
+}
+
+function terminalPanel(panel){
+  panel.innerHTML=`<small>ESP32 · NFC</small>
+    <div class="row"><h2>AMS-Terminals</h2><button class="primary" id="startTerminal">Terminal koppeln</button></div>
+    <p>Am Terminal „Koppeln“ antippen. Fingerabdruck vergleichen und die achtstellige PIN vom Display eingeben.</p>
+    <p role="status"></p><div class="nearby"></div><div class="linked"></div>`
+  pairingPanel(panel,'terminals',panel.querySelector('[role=status]'),panel.querySelector('button'),
+    panel.querySelector('.nearby'),panel.querySelector('.linked'))
+}
+
+function pairingPanel(panel,base,info,start,near,linked,updateScales){
+  const terminal=base==='terminals'
   let timer, busy=false, result=''
   async function poll(){
     clearTimeout(timer)
     if(!panel.isConnected)return
     if(!busy)try{
-      const data=await api('scales')
-      updateScales(data.enabled?data.devices:[])
+      const data=await api(base)
+      updateScales?.(data.enabled?data.devices:[])
       start.disabled=!data.enabled||data.seconds>0
       const stats=data.stats
-      panel.querySelector('#capacity').textContent=stats?
+      if(!terminal)panel.querySelector('#capacity').textContent=stats?
         stats.count+' Rollen · '+stats.size+' / '+stats.limit+' Bytes'+(stats.size>stats.limit?' · Bestand zu groß':''):
         'Ungültige NFC-Daten. Bitte Namen und Kennungen prüfen.'
-      info.textContent=!data.enabled?(data.problem||'Waagendienst deaktiviert. Zum Aktivieren SCALES=1 setzen und Spulenwerk neu starten.'):
+      info.textContent=!data.enabled?(data.problem||'Gerätedienst deaktiviert. Zum Aktivieren SCALES=1 setzen und Spulenwerk neu starten.'):
         data.seconds?'Suche im LAN · noch '+data.seconds+' Sekunden':result
       for(const form of [...near.children]){
-        if(!data.candidates.some(c=>form.id==='fp'+c.fingerprint))form.remove()
+        if(!data.candidates.some(c=>form.id===base+c.fingerprint))form.remove()
       }
       for(const c of data.candidates){
-        if(document.getElementById('fp'+c.fingerprint))continue
+        if(document.getElementById(base+c.fingerprint))continue
         const form=document.createElement('form')
-        form.id='fp'+c.fingerprint
-        form.innerHTML=`<h3>Waage · ${esc(c.ip)}</h3>
+        form.id=base+c.fingerprint
+        form.innerHTML=`<h3>${terminal?'AMS-Terminal':'Waage'} · ${esc(c.ip)}</h3>
           <p>SHA-256 mit dem LCD vergleichen. Nur bei Übereinstimmung die PIN eingeben.</p>
           <code style="overflow-wrap:anywhere">${esc(c.fingerprint.match(/.{16}/g).join(' '))}</code>
-          <label>Bei gleicher NFC-ID beim Erstabgleich<select>
+          ${terminal?'':`<label>Bei gleicher NFC-ID beim Erstabgleich<select>
             <option value="server">Spulenwerk hat Vorrang</option>
             <option value="scale">Waage hat Vorrang</option>
-          </select></label><p>Archivierte Rollen bleiben geschützt. Bei Vorrang der Waage werden bestehende Rollendaten einschließlich Nettogewicht aktualisiert.</p>
+          </select></label><p>Archivierte Rollen bleiben geschützt. Bei Vorrang der Waage werden bestehende Rollendaten einschließlich Nettogewicht aktualisiert.</p>`}
           <label>LCD-PIN<input type="password" maxlength="8" required pattern="[0-9]{8}" inputmode="numeric" autocomplete="off"></label>
-          <button class="primary">Koppeln und synchronisieren</button>`
+          <button class="primary">${terminal?'AMS-Terminal koppeln':'Koppeln und synchronisieren'}</button>`
         form.onsubmit=async e=>{
           e.preventDefault();e.stopPropagation()
           if(busy)return
           busy=true
           const pin=form.querySelector('input')
           try{
-            const r=await api('scales/approve',{pin:pin.value,fingerprint:c.fingerprint,priority:form.querySelector('select').value})
-            result=r.device+' gekoppelt. Die Waage startet neu.'
+            const r=await api(base+'/approve',{pin:pin.value,fingerprint:c.fingerprint,priority:form.querySelector('select')?.value})
+            result=r.device+' gekoppelt. Das Gerät startet neu.'
             near.replaceChildren()
           }catch(err){notice(err.message)}
           finally{pin.value='';busy=false;poll()}
@@ -69,14 +83,26 @@ function scalePanel(panel){
         row.className='row'
         const label=document.createElement('p'), revoke=document.createElement('button')
         const status={412:'Versionskonflikt · inventory.pending sichern',413:'Bestand zu groß',422:'Ungültige Daten',503:'Dienst nicht verfügbar'}[d.last_status]
-        label.textContent=(d.label?d.label+' · ':'')+d.device+' · '+(status||(d.imported?'Bestand übernommen':'Erstimport ausstehend'))+
+        const devicePath=base+'/'+encodeURIComponent(d.device)
+        if(terminal){
+          const rename=document.createElement('button')
+          rename.textContent='Umbenennen'
+          rename.onclick=async()=>{
+            const name=prompt('Name des AMS-Terminals (maximal 50 Zeichen)',d.label||'')
+            if(name===null)return
+            try{await api(devicePath+'/label',{name:name.trim()},'PUT');poll()}catch(err){notice(err.message)}
+          }
+          row.append(rename)
+        }
+        label.textContent=(d.label?d.label+' · ':'')+d.device+
+          (terminal?(d.last_seen?'':' · Noch kein Scan'):' · '+(status||(d.imported?'Bestand übernommen':'Erstimport ausstehend')))+
           (d.last_seen?' · Letzter Kontakt '+d.last_seen+' UTC':'')
         revoke.textContent='Zugriff entziehen'
         revoke.onclick=async()=>{
           if(!confirm('Geräteschlüssel sperren? Die Rollen bleiben erhalten.'))return
-          await api('scales/'+encodeURIComponent(d.device),{},'DELETE');poll()
+          try{await api(devicePath,{},'DELETE');poll()}catch(err){notice(err.message)}
         }
-        row.append(label,revoke);linked.append(row)
+        row.prepend(label);row.append(revoke);linked.append(row)
       }
     }catch(err){info.textContent=err.message}
     clearTimeout(timer)
@@ -84,7 +110,7 @@ function scalePanel(panel){
   }
   start.onclick=async()=>{
     start.disabled=true
-    try{await api('scales/discover',{});poll()}catch(err){info.textContent=err.message;start.disabled=false}
+    try{await api(base+'/discover',{});poll()}catch(err){info.textContent=err.message;start.disabled=false}
   }
   poll()
 }

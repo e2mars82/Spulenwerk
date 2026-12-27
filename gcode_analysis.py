@@ -8,6 +8,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from xml.etree import ElementTree as ET
 from PIL import Image
+from layer_paths import Paths, Plan
 
 
 class AnalysisError(ValueError):
@@ -89,7 +90,7 @@ def read_job(file, report, stop,preview=None):
         return parse(file, {}, stop)
     with zipfile.ZipFile(file) as package:
         plates = [i for i in package.infolist() if re.fullmatch(r"(?:Metadata/)?plate_\d+\.gcode",i.filename,re.I)]
-        wanted = re.search(r"plate_(\d+)\.gcode",report.get("gcode_file",""),re.I)
+        wanted = re.search(r"plate_(\d+)\.gcode",report.get("plate_path") or report.get("gcode_file",""),re.I)
         if wanted:
             plates = [i for i in plates if i.filename.lower().endswith(wanted[0].lower())]
         if len(plates)!=1:
@@ -118,11 +119,12 @@ def read_job(file, report, stop,preview=None):
 
 
 HEADER = re.compile(rb"^;\s*(filament_density|filament_diameter|filament_type|filament_colour|filament used \[g\])\s*[:=]\s*(.+)",re.I)
+TOTAL_LAYERS = re.compile(rb"^;\s*total[ _]+layer[ _]+(?:number|count)\s*[:=]\s*(\d{1,6})\b",re.I)
 BOUNDARY = re.compile(rb"^;\s*(?:CHANGE_LAYER|LAYER_CHANGE)\s*$",re.I)
 NUMBERED = re.compile(rb"^;\s*layer num/total_layer_count\s*:\s*(\d+)",re.I)
 CURA = re.compile(rb"^;\s*LAYER:\s*(\d+)",re.I)
 COMMAND = re.compile(rb"^(?:N\d+\s*)?([GMT])0*(\d+)",re.I)
-VALUE = re.compile(rb"([ESL])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))",re.I)
+VALUE = re.compile(rb"([ESLXYIJ])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))",re.I)
 DENSITY = {"PLA":1.24,"PETG":1.27,"ABS":1.04,"ASA":1.07,"TPU":1.21,"PA":1.14,"PC":1.2}
 
 
@@ -132,7 +134,15 @@ def parse(stream,meta,stop):
     lengths = defaultdict(float)
     retract = defaultdict(float)
     headers = {}
-    tool = layer = 0
+    declared = None
+    # Priming can precede the first tool command. A default T0 would turn
+    # these moves into a fictitious second filament when printing with T1+.
+    tool=None
+    first_tool=None
+    layer=0
+    paths=Paths()
+    xy=[None,None]
+    relative_xy=False
     relative = False
     epos, flow = 0., 1.
     boundary = None
@@ -147,6 +157,9 @@ def parse(stream,meta,stop):
         if not line:
             continue
         if line.startswith(b";"):
+            if match:=TOTAL_LAYERS.match(line):
+                declared=int(match[1])
+                continue
             header = HEADER.match(line)
             if header:
                 headers[header[1].decode().lower()]=re.split(r"\s*[,;]\s*",header[2].decode("utf8","replace"))
@@ -170,11 +183,17 @@ def parse(stream,meta,stop):
         if prefix==b"T":
             if n<64:
                 tool=n
+                if first_tool is None:
+                    first_tool=n
+                    retract[tool]=retract.pop(None,0.)
             continue
         if prefix==b"M" and n in (82,83):
             relative=n==83
             continue
         if prefix==b"M" and n not in (73,221):
+            continue
+        if prefix==b"G" and n in (90,91):
+            relative_xy=n==91
             continue
         if prefix==b"G" and n not in (0,1,2,3,92):
             continue
@@ -186,12 +205,20 @@ def parse(stream,meta,stop):
             if n==221 and 0<=args.get(b"S",-1)<=500:
                 flow=args[b"S"]/100
             continue
+        start=tuple(xy)
+        for i,k in enumerate((b"X",b"Y")):
+            if k in args:
+                xy[i]=args[k]+((xy[i] or 0) if relative_xy and n!=92 else 0)
         if b"E" not in args:
             continue
         pos=args[b"E"]
         if n==92:
             epos=pos
             continue
+        if tool is None and layer>0:
+            tool=next(iter(meta)) if len(meta)==1 else 0
+            first_tool=tool
+            retract[tool]=retract.pop(None,0.)
         delta=pos if relative else pos-epos
         epos=epos+delta if relative else pos
         if not math.isfinite(delta) or abs(delta)>100000:
@@ -200,8 +227,19 @@ def parse(stream,meta,stop):
         retract[tool]=max(0.,-net)
         if net>0 and flow:
             lengths[tool,layer]+=net*flow
+            if layer and not paths.full:
+                try:
+                    paths.add(layer,tool,start,tuple(xy),n,args)
+                except (OSError,ValueError,OverflowError):
+                    paths.full=True
+                    paths.ranges.pop(layer,None)
     if not 1<=layer<=100000 or not lengths or max(k[1] for k in lengths)>layer:
         raise AnalysisError("Keine eindeutigen Layer oder Extrusionswege gefunden.")
+    if first_tool is None:
+        first_tool=next(iter(meta)) if len(meta)==1 else 0
+    for key in list(lengths):
+        if key[0] is None:
+            lengths[first_tool,key[1]]+=lengths.pop(key)
     tools={}
     for t in sorted({k[0] for k in lengths}):
         profile=meta.get(t,{})
@@ -237,7 +275,11 @@ def parse(stream,meta,stop):
             layers.append(l)
             totals.append(totals[-1]+mm*factor)
         tools[t]=dict(material=material,color=color,source=source,layers=layers,totals=totals)
-    return layer,tools
+    if declared and declared!=layer:
+        raise AnalysisError(f"G-Code widersprüchlich. Kopfzeile {declared} Layer, ausgewertet {layer}.")
+    plan=Plan(layer,tools,paths)
+    plan.declared=declared
+    return plan
 
 
 def summary(plan,done,mapping):

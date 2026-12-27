@@ -1,14 +1,34 @@
-# Spulenwerk NFC 1.1.0 für Android
+# Spulenwerk NFC 1.3.1 für Android
 
-Die App zeigt die Spulenwerk-Website in einer Android-WebView an. Sie benötigt ein NFC-fähiges Android-Gerät ab Android 8, eine aktuelle System-WebView und Netzwerkzugriff auf den Server. Sie arbeitet nur im Vordergrund und schreibt keine Chips.
+Die App zeigt die Spulenwerk-Website in einer Android-WebView an. Sie benötigt ein NFC-fähiges Android-Gerät ab Android 8, eine aktuelle System-WebView und Netzwerkzugriff auf den Server. NFC wird nur im Vordergrund gelesen. Die App schreibt keine Chips.
 
 ## Erste Einrichtung
 
-1. Spulenwerk 1.6.0 mit dem bisherigen Datenordner starten. Unter Windows nach der lokalen Kontoeinrichtung Start-Spulenwerk-HTTPS.bat verwenden. Bei lokaler Zertifizierungsstelle die öffentliche Spulenwerk-CA.cer nach Prüfung des Fingerabdrucks auf Android als CA installieren. Siehe Server-README. Keine privaten Schlüssel übertragen.
-2. Im Handy-Browser anmelden, unter **Daten** die APK herunterladen und öffnen. Falls Android nachfragt, Installation aus dieser Quelle nur für diesen Vorgang erlauben. App starten.
+1. Spulenwerk 1.19.0 mit dem bisherigen Datenordner starten. Unter Windows nach der lokalen Kontoeinrichtung Start-Spulenwerk-HTTPS.bat verwenden. Bei lokaler Zertifizierungsstelle die öffentliche Spulenwerk-CA.cer nach Prüfung des Fingerabdrucks auf Android als CA installieren. Siehe Server-README. Keine privaten Schlüssel übertragen.
+2. Im Handy-Browser anmelden, unter **Menü → Einstellungen → Android-App herunterladen** die APK herunterladen und öffnen. Falls Android nachfragt, Installation aus dieser Quelle nur für diesen Vorgang erlauben. App starten.
 3. Über **⋮ → Servereinstellungen** die angezeigte WLAN-Adresse einschließlich Protokoll und Port eingeben, etwa `https://192.168.1.20:8080`. Kein localhost und keine Pfadangabe. Die App merkt sich die Adresse. Bei Docker die von außen erreichbare Adresse verwenden. Für einen Test mit Start-Spulenwerk-Handy.bat ist auch HTTP mit privater IPv4 möglich, sofern der Server HTTP anbietet. HTTP überträgt Passwort und Bestand im Klartext.
 4. In der Webansicht anmelden. NFC einschalten und bei **NFC bereit** die Spule ruhig an die NFC-Antenne des entsperrten Handys halten. Es ist kein Scan-Button erforderlich. Bekannte IDs öffnen die Spule. Unbekannte IDs füllen die Neuanlage vor. Bei einem offenen Dialog fragt Spulenwerk vor dem Wechsel nach.
 5. Bei Verbindungsfehlern Adresse, WLAN und Zertifikat prüfen, dann **Neu laden**. Backups und CSV-Downloads am PC über den normalen Browser durchführen.
+
+### Android-Benachrichtigungen
+
+**Android 1.3.1.** Die App prüft beim Öffnen, bei der Rückkehr in den Vordergrund und bei einem Netzwechsel den Server über `/health`. Dieser Pfad muss auch über einen vorgeschalteten Proxy erreichbar sein. Bei ausbleibender Antwort erscheint nach etwa fünf Sekunden die Offline-Seite. Während die App sichtbar ist, versucht sie es nach 15 Sekunden wieder. Funktioniert der Zugriff über Mobilfunk oder VPN, bleibt die Ansicht nutzbar.
+
+**Seite neu laden.** Am oberen Seitenrand nach unten ziehen und bei „Loslassen zum Neuladen“ loslassen. Die gesamte Seite wird neu geladen. Nicht gespeicherte Eingaben können verloren gehen. Bei fehlgeschlagenem Verbindungsaufbau erscheint eine gebrochene Filamentrolle. Über „Erneut versuchen“ lässt sich die Verbindung neu aufbauen. Unter „Servereinstellungen“ kannst du die Adresse ändern.
+
+Nach der Anmeldung unter **Menü → Einstellungen → Android-App herunterladen** die signierte APK 1.3.1 installieren. In der App anmelden, **⋮ → Benachrichtigungen einschalten** wählen und die [Android-Berechtigung](https://developer.android.com/develop/ui/views/notifications/notification-permission) erlauben. Die dauerhafte Statusmeldung zeigt den Verbindungszustand. Die App hält eine Anfrage an Spulenwerk offen. Der Server meldet Änderungen direkt über diese Verbindung. Dafür ist kein externer Push-Dienst eingerichtet.
+
+**HMS 05000500-00010031.** Seit 1.23.3 fasst Spulenwerk diesen möglichen Studio-Kompatibilitätshinweis pro Drucker zusammen, bis zwei HMS-Listen ohne den Code mindestens 24 Stunden auseinanderliegen und der Code dazwischen nicht auftritt. Unter Einstellungen → Geräte kannst du am jeweiligen Drucker nur diesen Code stummschalten oder wieder melden lassen. Das gilt für Glocke und Android. Bestehende Einträge lassen sich über den Papierkorb entfernen. Die MQTT-Daten bleiben unverändert.
+
+**Andere HMS-Hinweise.** Ab Serverversion 1.23.2 erhält jeder aktive HMS-Code eines Druckers eine eigene Meldung. Auftragswechsel, andere Druckerfehler, fehlende HMS-Daten und erneute Verbindungsversuche lösen keine Wiederholung aus. Ein Code gilt als behoben, wenn er in zwei ausdrücklich gemeldeten HMS-Listen mit mindestens zwei Minuten Abstand fehlt und dazwischen nicht wieder auftritt. Andere Codes meldet der Server sofort. Android 1.2.2 merkt sich bereits angezeigte HMS-Hinweise auch bei einem Neustart des Benachrichtigungsdienstes.
+
+**Verbindungsprobleme.** Spulenwerk führt pro Drucker eine Meldung je Ausfall. Weitere Verbindungsversuche und die Bestätigung des MQTT-Abonnements ändern sie nicht. Erst ein neuer Statusbericht des Druckers beendet die Störung. Fällt der Drucker danach wieder aus, erhält die App eine neue Meldung. Die App 1.2.2 speichert die zuletzt gemeldete Ausfallkennung je Server und Drucker. Dadurch bleibt dieselbe Warnung auch nach einem Neustart des Benachrichtigungsdienstes stumm.
+
+Ab Spulenwerk 1.21.1 meldet die App ab Version 1.2.0 auch **Druck fertig** mit Drucker und Auftragsname. Dafür muss die Live-Überwachung den laufenden Auftrag und dessen Abschluss (`FINISH`) erfassen. Der Server hält die Meldung pro Drucker bis zum nächsten Druckstart, höchstens zwölf Stunden, bereit. Sie erscheint auch dann, wenn noch eine Buchung zu prüfen ist. Die vorhandene App nutzt dafür den Benachrichtigungskanal **Aktion erforderlich**. Bei aktiver Verbindung steht in der Statusleiste **Drucker und Buchungen werden überwacht**.
+
+Druckfehler, HMS-Hinweise, Pausen, Verbindungsfehler und offene Buchungen erscheinen als eigene Meldungen. Antippen öffnet den Drucker unter AMS oder die Prüffälle. Für laufende Druckmeldungen die Live-Überwachung am jeweiligen Drucker einschalten. Ohne Live-Überwachung ist nur der zuletzt abgerufene Stand bekannt. Nach einer Unterbrechung werden noch aktive Hinweise nachgeladen. Kurze Ereignisse während einer Unterbrechung können fehlen.
+
+Das Telefon muss den Server erreichen können. Android kann die Verbindung bei Energiesparmaßnahmen unterbrechen. Abmelden, Serverwechsel oder eine abgelaufene Sitzung beenden die Überwachung. Nach der nächsten Anmeldung bei Bedarf wieder einschalten. Über **⋮ → Benachrichtigungen ausschalten** lässt sich der Dienst beenden.
 
 ## Fotos
 

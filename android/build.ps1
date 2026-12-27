@@ -10,9 +10,15 @@ $env:Path="$Jdk\bin;$env:Path"
 function Check-BuildStep { if ($LASTEXITCODE -ne 0) {throw "Build fehlgeschlagen: $LASTEXITCODE"} }
 $dir="build\"+[Guid]::NewGuid().ToString()
 New-Item -ItemType Directory "$dir\classes","$dir\dex" -Force | Out-Null
-& "$Tools\aapt.exe" package -f -M AndroidManifest.xml -S res -I $Platform -F "$dir\base.apk"
+if(Test-Path test\TagIdTest.java){
+& "$Jdk\bin\javac.exe" -encoding UTF-8 -d $dir src\TagId.java test\TagIdTest.java
 Check-BuildStep
-& "$Jdk\bin\javac.exe" -encoding UTF-8 --release 8 -classpath $Platform -d "$dir\classes" src\MainActivity.java src\TagId.java src\PhotoProvider.java
+& "$Jdk\bin\java.exe" -cp $dir de.spulenwerk.nfc.TagIdTest
+Check-BuildStep
+}
+& "$Tools\aapt.exe" package -f -M AndroidManifest.xml -S res -J "$dir/classes" -m -I $Platform -F "$dir\base.apk"
+Check-BuildStep
+& "$Jdk\bin\javac.exe" -encoding UTF-8 --release 8 -classpath $Platform -d "$dir\classes" "$dir/classes/de/spulenwerk/nfc/R.java" src/MainActivity.java src/ServerProbe.java src\TagId.java src\PhotoProvider.java src\AlertService.java
 Check-BuildStep
 & "$Jdk\bin\jar.exe" cf "$dir\app.jar" -C "$dir\classes" .
 Check-BuildStep
@@ -32,10 +38,10 @@ if (!(Test-Path "$keys\local.p12")) {
  & "$Jdk\bin\keytool.exe" -genkeypair -alias spulenwerk -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Spulenwerk Lokal" -keystore "$keys\local.p12" -storepass:file "$keys\local.pass"
  Check-BuildStep
 }
-$apk="Spulenwerk-NFC-1.1.0.apk"
+$apk="Spulenwerk-NFC-1.3.1.apk"
 & "$Jdk\bin\java.exe" -jar "$Tools\lib\apksigner.jar" sign --ks "$keys\local.p12" --ks-pass "file:$keys\local.pass" --out $apk "$dir\aligned.apk"
 Check-BuildStep
 & "$Jdk\bin\java.exe" -jar "$Tools\lib\apksigner.jar" verify --verbose --print-certs $apk
 Check-BuildStep
 & "$Tools\aapt.exe" dump badging $apk | Select-Object -First 10
-Copy-Item -LiteralPath $apk -Destination ..\
+if(Test-Path ..\Filamentverwaltung\main.py){Copy-Item -LiteralPath $apk -Destination ..\Filamentverwaltung\}

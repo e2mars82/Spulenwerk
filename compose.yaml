@@ -4,6 +4,7 @@ services:
     network_mode: host
     environment:
       SCALES: "${SCALES:-1}"
+      MQTT_LOG_LIMIT: "${MQTT_LOG_LIMIT:-10000}"
       UVICORN_PORT: "${PORT:-8080}"
     volumes:
       - bestand:/data

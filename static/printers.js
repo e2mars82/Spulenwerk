@@ -1,4 +1,76 @@
 let printers=[],liveReports={},printerTimer
+function renderMqttLog(view,update){
+ const options='<option value="">Alle Drucker</option>'+printers.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')
+ if(update&&$('#mqttPrinter')){
+  const select=$('#mqttPrinter')
+  if(select.saved!==options){
+   const old=select.value
+   select.innerHTML=select.saved=options
+   select.value=old
+   if(select.selectedIndex<0)select.selectedIndex=0
+   select.onchange()
+  }
+  return
+ }
+ view.innerHTML=`<article id="mqttPanel">
+ <div class="row"><label>Drucker<select id="mqttPrinter">${options}</select></label>
+ <button id="mqttLatest" class="accent">Neueste anzeigen</button></div>
+ <p id="mqttStatus" role="status">Lade Nachrichten …</p>
+ <div id="mqttEntries"></div>
+ <div class="row"><button id="mqttPrev" disabled>Neuere</button><button id="mqttNext" disabled>Ältere</button></div></article>`
+ const select=$('#mqttPrinter'),entries=$('#mqttEntries'),status=$('#mqttStatus')
+ const prev=$('#mqttPrev'),next=$('#mqttNext'),latest=$('#mqttLatest')
+ select.saved=options
+ const cursors=[]
+ let timer,generation=0,last='',end
+ const time=new Intl.DateTimeFormat('de-DE',{dateStyle:'short'})
+ const clock=new Intl.DateTimeFormat('de-DE',{hour:'2-digit',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3})
+ const schedule=()=>{
+  clearTimeout(timer)
+  if(!cursors.length&&entries.isConnected)timer=setTimeout(()=>load(true),3000)
+ }
+ async function load(poll=false){
+  if(!entries.isConnected)return
+  if(poll&&(document.hidden||entries.querySelector('details[open]')))return schedule()
+  const id=++generation
+  clearTimeout(timer)
+  const params=new URLSearchParams()
+  if(select.value)params.set('printer',select.value)
+  if(cursors.length)params.set('before',cursors.at(-1))
+  if(!poll)prev.disabled=next.disabled=true
+  try{
+   const data=await api('mqtt-log?'+params)
+   if(!entries.isConnected||id!==generation||poll&&entries.querySelector('details[open]'))return
+   const signature=data.items.map(x=>x.id).join(',')
+   if(!poll||signature!==last){
+    entries.innerHTML=data.items.map(m=>`<details data-message="${m.id}"><summary>
+     <time>${time.format(m.stamp)} · ${clock.format(m.stamp)}</time>
+     <strong>${esc(m.name)}</strong><span>${esc(m.summary)}</span></summary>
+     <small>${esc(m.topic)} · QoS ${m.qos} · ${m.size} Bytes${m.retained?' · Retained':''}</small>
+     <pre>Lade Nachricht …</pre></details>`).join('')||'<p>Noch keine Nachrichten. Für laufende Meldungen die Live-Überwachung unter Geräte einschalten.</p>'
+    last=signature
+   }
+   end=data.items.at(-1)?.id
+   prev.disabled=!cursors.length
+   next.disabled=!data.more
+   status.textContent=(cursors.length?'Seite '+(cursors.length+1):'Live · Aktualisierung pausiert bei geöffneter Nachricht')+
+    (data.limit?' · Letzte '+data.limit.toLocaleString('de-DE')+' Nachrichten je Drucker':' · Unbegrenzte Speicherung')
+  }catch(error){if(generation===id)status.textContent=error.message}
+  finally{if(generation===id)schedule()}
+ }
+ entries.addEventListener('toggle',async e=>{
+  const item=e.target
+  if(!item.open||item.dataset.loaded)return
+  const body=item.querySelector('pre')
+  item.dataset.loaded='1'
+  try{body.textContent=(await api('mqtt-log/'+item.dataset.message)).text}
+  catch(error){body.textContent=error.message;delete item.dataset.loaded}
+ },true)
+ select.onchange=latest.onclick=()=>{cursors.length=0;load()}
+ prev.onclick=()=>{cursors.pop();load()}
+ next.onclick=()=>{if(end){cursors.push(end);load()}}
+ load()
+}
 function previewImage(p,live){
  if(!live?.online||!live.preview)return ''
  return btn('printer-preview:'+p.id,`<img alt="Druckvorschau vergrößern" src="/api/printers/${p.id}/preview/${encodeURIComponent(live.preview)}">`,'previewButton')
@@ -9,6 +81,10 @@ function updateLiveBox(box,html){
  template.innerHTML=html
  const before=box.querySelector('.previewButton img'),after=template.content.querySelector('.previewButton img')
  if(before&&after&&before.getAttribute('src')===after.getAttribute('src'))after.replaceWith(before)
+ for(const img of template.content.querySelectorAll('.feedImages img')){
+  const old=box.querySelector('img[data-feed="'+img.dataset.feed+'"]')
+  if(old&&old.getAttribute('src')===img.getAttribute('src'))img.replaceWith(old)
+ }
  box.replaceChildren(template.content)
  box.lastHtml=html
 }
@@ -21,7 +97,7 @@ function devicesView(){
  '<article><small>ERSTEINRICHTUNG</small><h2>Deinen ersten Drucker verbinden</h2><p>Der Assistent sucht automatisch nach Bambu-Druckern im Heimnetz. Den LAN-Code brauchst du erst für die Statusverbindung.</p></article>'}`
 }
 async function refreshPrinters(){
- if(!$('#printers,#amsBoard')||!printers.some(p=>p.monitor))return
+ if(!$('#printers,#amsBoard,dialog[open] .rollDetail')||!printers.some(p=>p.monitor))return
  try{
   if(document.hidden)return
   liveReports=await api('printers/live')
@@ -31,11 +107,15 @@ async function refreshPrinters(){
    if(box)updateLiveBox(box,telemetry(p))
   }
  }catch{
+  liveReports={}
   if($('#amsBoard'))paintAMS(true)
   for(const box of document.querySelectorAll('[id^="live-"]'))updateLiveBox(box,'Aktualisierung fehlgeschlagen.')
  }finally{
+  const slots=$('dialog[open] #rollSlots')
+  const current=slots&&roll(slots.closest('.rollDetail').dataset.roll)
+  if(current)slots.innerHTML=rollSlots(current)
   clearTimeout(printerTimer)
-  if($('#printers,#amsBoard'))printerTimer=setTimeout(refreshPrinters,3000)
+  if($('#printers,#amsBoard,dialog[open] .rollDetail'))printerTimer=setTimeout(refreshPrinters,3000)
  }
 }
 function slotLabel(key){
@@ -46,6 +126,21 @@ function slotLabel(key){
 function slotDetails(slot){
  if(!slot)return 'Keine Meldung'
  return [slot.material||'Unbekannt',slot.color,slot.remain!=null?slot.remain+' %':''].filter(Boolean).join(' · ')
+}
+function liveFeed(p,r){
+ const side=id=>id===0?'rechts':id===1?'links':'unbekannt'
+ const key=r.current_fresh!==false&&r.current
+ const sw=r.feed_switch
+ if(!key&&!sw&&r.active_nozzle==null&&p.model!=='H2C')return ''
+ const spool=key&&roll(p.mapping?.slots?.[key])
+ const nozzle=r.active_nozzle!=null?' · Düse '+side(r.active_nozzle):''
+ const source=r.feed_conflict?'Weiche und Extruder widersprechen sich':key?
+  slotLabel(key)+(spool?' · #'+spool.id+' '+esc(spool.material):''):'Kein eindeutiges Fach'
+ const routes=(sw?.inputs||[]).map((input,i)=>input?
+  'Eingang '+(i+1)+' · '+slotLabel(input)+' → '+side(sw.outputs?.[i]):'Eingang '+(i+1)+' · leer').join('<br>')
+ return `<div class="liveFeed"><small>MQTT · ${r.feed_source||'Filament'}${nozzle}</small>
+ <strong class="${r.feed_conflict?'warn':''}">${source}</strong>
+ ${routes?'<div>Weiche<br>'+routes+'</div>':''}</div>`
 }
 function telemetry(p){
  const live=p.monitor?liveReports[p.id]:null
@@ -58,6 +153,7 @@ function telemetry(p){
  const slots=new Set([...Object.keys(r.slots||{}),...Object.keys(p.mapping?.slots||{})])
  return `<div class="liveSummary"><div><strong class="${issue?'warn':''}">${esc(status)}</strong>
  <p>${esc(issue||details.join(' · ')||(live?.online?'Warte auf einen Druckbericht.':''))}</p></div>${previewImage(p,live)}</div>
+ ${live?.online?liveFeed(p,r):''}
  ${r.mc_percent!=null?`<progress max="100" value="${Math.max(0,Math.min(100,Number(r.mc_percent)||0))}"></progress>`:''}
  ${checked&&checked!=='undefinedZ'?`<p>Letzter Status · ${new Date(checked).toLocaleString('de-DE')}</p>`:''}
  ${[...slots].map(k=>{
@@ -71,12 +167,14 @@ function printerCard(p){
  <div ${p.monitor?'id="live-'+p.id+'"':''}>${telemetry(p)}</div>
  ${p.mapping?.title?'<p>Einmaliger Plan · '+esc(p.mapping.title)+'</p>':''}
  ${p.monitor?(p.printing?'<p>Zuordnung während des Drucks gesperrt</p>':btn('printer-map:'+p.id,'Spulen zuordnen','accent')):btn('printer-status:'+p.id,'Status abrufen','accent')}
+ ${btn('printer-studio:'+p.id,'HMS 05000500-00010031 '+(p.mute_studio?'wieder melden':'stummschalten'),'quiet')}
  ${btn('printer-edit:'+p.id,'Bearbeiten')+btn('printer-remove:'+p.id,'Entfernen','quiet')}</article>`
 }
 function printerSlotKeys(p,live){
  const keys=new Set([...Object.keys(live),...Object.keys(p.mapping?.slots||{})])
- if(p.feed==='Extern'||p.feed==='Kombiniert'||p.model.toUpperCase()==='H2C')keys.add('ext0')
- if(p.model.toUpperCase()==='H2C')keys.add('ext1')
+ const h2c=/(?:^|\s)H2C$/i.test(p.model.trim())
+ if(p.feed==='Extern'||p.feed==='Kombiniert'||h2c)keys.add('ext0')
+ if(h2c)keys.add('ext1')
  if(p.feed==='AMS HT'){
   if(![...keys].some(k=>Number(k.split(':')[0])>=128))keys.add('128:0')
  }
@@ -114,12 +212,42 @@ function mapSlots(p){
 }
 async function printerAction(action,id,button){
  const p=printers.find(x=>x.id==id)
+ if(action==='printer-studio'){
+  button.disabled=true
+  try{
+   await api('printers/'+id+'/studio-mute',{muted:!p.mute_studio})
+   await refresh()
+  }finally{button.disabled=false}
+  return
+ }
+ if(action==='printer-fold'){
+  setFeedPref(id,'closed',button.getAttribute('aria-expanded')==='true'?'1':'0')
+  paintAMS()
+  return
+ }
+ if(action==='printer-picture'){
+  const image=button.querySelector('img')
+  if(image.naturalWidth)show(esc(image.alt),`<img class="printPreview" alt="${esc(image.alt)}" src="${esc(image.getAttribute('src'))}">`)
+  return
+ }
  if(action==='printer-preview'){
   const image=button.querySelector('img')
   if(p&&image)show(esc(p.name)+' · Druckvorschau',`<img class="printPreview" alt="Druckvorschau" src="${esc(image.getAttribute('src'))}">`)
   return
  }
  if(action==='printer-map')return mapSlots(p)
+ if(action==='printer-browse')return browsePrintFiles(p)
+ if(action==='printer-file')return choosePrintFile(p)
+ if(action==='printer-retry'){
+  const token=liveReports[id]?.consumption?.token
+  if(!token)return notice('Druckauftrag geändert.')
+  button.disabled=true
+  try{
+   await api('printers/'+id+'/retry-file/'+token,{})
+   await refreshPrinters()
+  }finally{button.disabled=false}
+  return
+ }
  if(action==='printer-layers')return layerDialog(p)
  if(action==='printer-new'||action==='printer-edit')return printerWizard(p)
  if(action==='printer-remove')return show('Drucker entfernen?',`<p>${esc(p.name)} und den gespeicherten LAN-Code aus Spulenwerk entfernen? Der Drucker selbst bleibt unverändert.</p>${btn('printer-delete:'+id,'Jetzt entfernen','warn')}`)
@@ -192,7 +320,7 @@ function printerWizard(p){
  <section><h3>Angaben bestätigen</h3><article id="summary"></article>
  <p>Vergleiche IP und Seriennummer mit deinem Drucker. Bei der Erkennung merkt sich Spulenwerk das Zertifikat, bei manueller Eingabe ab der ersten erfolgreichen Anmeldung.</p>
  <label><input name="monitor" type="checkbox" ${p?.monitor?'checked':''}> Live-Überwachung automatisch starten</label>
- <p>Spulenwerk liest den Status per MQTT (8883) und lädt während des Drucks die Druckdatei per FTPS (990) zur virtuellen Layeranalyse. Der lokale Zugriff hängt von der Firmware ab.</p>
+ <p>Bei aktiver Live-Überwachung fragt Spulenwerk beim Verbinden den Gesamtstatus per MQTT ab (pushall, Port 8883) und lädt während des Drucks die Druckdatei per FTPS (990) zur virtuellen Layeranalyse. Der lokale Zugriff hängt von der Firmware ab.</p>
  <label id="once"><input name="test" type="checkbox" checked> Nach dem Speichern Verbindung testen</label>
  <p>Bei aktiver Überwachung kannst du anschließend Spulen zuordnen. Ohne eindeutige Verbrauchsdaten entsteht ein Prüffall.</p></section>
  <div class="row"><button type="button" id="back">Zurück</button><button class="primary" id="next">Weiter →</button></div></form>`)

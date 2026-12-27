@@ -4,6 +4,8 @@ import android.app.*;
 import android.content.*;
 import android.graphics.Color;
 import android.net.Uri;
+import android.net.Network;
+import android.net.ConnectivityManager;
 import android.nfc.*;
 import android.nfc.tech.*;
 import android.os.*;
@@ -19,7 +21,11 @@ import java.util.Arrays;
 
 public final class MainActivity extends Activity implements NfcAdapter.ReaderCallback {
     private WebView web;
-    private TextView status;
+    private TextView status, pullHint;
+    private ScrollView offline;
+    private boolean failed;
+    private String retryUrl;
+    private ProgressBar progress;
     private NfcAdapter nfc;
     private volatile String origin;
     private boolean ready, configuring, foreground;
@@ -119,6 +125,187 @@ public final class MainActivity extends Activity implements NfcAdapter.ReaderCal
         return !origin.isEmpty() && url.toString().startsWith(origin+"/");
     }
 
+    private int dp(int value){
+        return Math.round(value*getResources().getDisplayMetrics().density);
+    }
+
+    private TextView label(String text,int size,int color){
+        TextView view=new TextView(this);
+        view.setText(text);
+        view.setTextColor(color);
+        view.setTextSize(size);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(dp(12),dp(5),dp(12),dp(5));
+        return view;
+    }
+
+    private ScrollView errorScreen(){
+        ScrollView screen=new ScrollView(this);
+        screen.setFillViewport(true);
+        screen.setBackgroundColor(Color.rgb(13,23,34));
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(16),dp(16),dp(16),dp(20));
+        ImageView spool=new ImageView(this);
+        spool.setImageResource(R.drawable.broken_spool);
+        spool.setContentDescription("Eine weinende, zerbrochene Filamentrolle");
+        spool.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        box.addView(spool,new LinearLayout.LayoutParams(-1,dp(232)));
+        TextView title=label("Der Server ist aktuell leider broken.",23,Color.WHITE);
+        title.setTypeface(null,android.graphics.Typeface.BOLD);
+        if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
+        box.addView(title);
+        TextView tip=label("Da ist wohl der Faden gerissen. Prüfe dein WLAN und die Serveradresse.",16,Color.rgb(178,199,215));
+        tip.setPadding(dp(12),dp(6),dp(12),dp(22));
+        box.addView(tip);
+        Button retry=new Button(this);
+        retry.setText("Erneut versuchen");
+        retry.setAllCaps(false);
+        retry.setTextColor(Color.rgb(13,23,34));
+        retry.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(87,228,187)));
+        retry.setOnClickListener(v->reloadPage());
+        box.addView(retry,new LinearLayout.LayoutParams(dp(220),dp(54)));
+        Button settings=new Button(this,null,android.R.attr.borderlessButtonStyle);
+        settings.setText("Servereinstellungen");
+        settings.setAllCaps(false);
+        settings.setTextColor(Color.rgb(87,228,187));
+        settings.setOnClickListener(v->configure());
+        box.addView(settings,new LinearLayout.LayoutParams(dp(220),dp(48)));
+        screen.addView(box,new ScrollView.LayoutParams(-1,-2));
+        screen.setVisibility(View.GONE);
+        return screen;
+    }
+
+    private final Handler connectionHandler=new Handler(Looper.getMainLooper());
+    private final Runnable checkConnection=this::probeServer;
+    private Runnable deadline;
+    private int generation;
+    private boolean registered;
+    private final ConnectivityManager.NetworkCallback networks=new ConnectivityManager.NetworkCallback(){
+        @Override public void onAvailable(Network network){scheduleCheck(400);}
+        @Override public void onLost(Network network){scheduleCheck(400);}
+    };
+
+    private void cancelCheck(){
+        generation++;
+        connectionHandler.removeCallbacks(checkConnection);
+        if(deadline!=null)connectionHandler.removeCallbacks(deadline);
+        deadline=null;
+    }
+
+    private void scheduleCheck(long delay){
+        cancelCheck();
+        if(foreground&&!origin.isEmpty())connectionHandler.postDelayed(checkConnection,delay);
+    }
+
+    private void probeServer(){
+        if(!foreground||origin.isEmpty()||deadline!=null)return;
+        final String server=origin;
+        final int request=++generation;
+        // A DNS lookup or a dropped mobile route may outlast WebView's page load.
+        deadline=()->finishCheck(request,server,false);
+        connectionHandler.postDelayed(deadline,5000);
+        new Thread(()->{
+            boolean ok=ServerProbe.reachable(server);
+            connectionHandler.post(()->finishCheck(request,server,ok));
+        },"Spulenwerk-Status").start();
+    }
+
+    private void finishCheck(int request,String server,boolean ok){
+        if(!foreground||request!=generation||!server.equals(origin))return;
+        cancelCheck();
+        if(!ok){
+            if(!failed)showError(Uri.parse(server+"/"));
+            scheduleCheck(15000);
+        }else if(failed&&!configuring){
+            // Preserve a previously loaded inventory, including an open editor.
+            final int current=generation;
+            web.evaluateJavascript("!!document.querySelector('#login,#dock')",value->{
+                if(current!=generation||!foreground||!failed||configuring)return;
+                if("true".equals(value)&&web.getUrl()!=null&&allowed(Uri.parse(web.getUrl()))){
+                    offline.setVisibility(View.GONE);
+                    web.setVisibility(View.VISIBLE);
+                    failed=false;
+                    ready=true;
+                    deliver();
+                }else reloadPage();
+            });
+        }
+    }
+
+    private void showError(Uri target){
+        if(!allowed(target)||isFinishing()||isDestroyed())return;
+        failed=true;
+        ready=false;
+        progress.setVisibility(View.GONE);
+        web.setVisibility(View.INVISIBLE);
+        offline.setVisibility(View.VISIBLE);
+        offline.scrollTo(0,0);
+        if(foreground&&deadline==null)scheduleCheck(15000);
+    }
+
+    private void reloadPage(){
+        if(origin.isEmpty()||configuring)return;
+        if(failed){
+            scheduleCheck(250);
+            web.loadUrl(retryUrl!=null&&allowed(Uri.parse(retryUrl))?retryUrl:origin+"/");
+        }else web.reload();
+    }
+
+    // Observe the first movement before intercepting. A gesture that started
+    // below the top, horizontally, or with multiple fingers stays with WebView.
+    private final class PullFrame extends FrameLayout {
+        private float startX,startY;
+        private boolean eligible,pulling,blocked;
+        private int gesture;
+
+        PullFrame(){super(MainActivity.this);}
+
+        @Override public boolean dispatchTouchEvent(MotionEvent event){
+            int action=event.getActionMasked();
+            if(action==MotionEvent.ACTION_DOWN){
+                pullHint.setVisibility(View.GONE);
+                final int id=++gesture;
+                startX=event.getX();
+                startY=event.getY();
+                eligible=false;
+                pulling=false;
+                blocked=origin.isEmpty()||configuring||(!ready&&!failed);
+                if(!blocked&&failed)eligible=!offline.canScrollVertically(-1);
+                else if(!blocked&&!web.canScrollVertically(-1)&&web.getScrollY()==0){
+                    float x=startX/Math.max(1,getWidth()),y=startY/Math.max(1,getHeight());
+                    String hit="(function(){if(scrollY>0||document.querySelector('dialog[open],#accountMenu[open],.materialMenu[open]'))return false;"
+                        +"var el=document.elementFromPoint("+x+"*innerWidth,"+y+"*innerHeight);"
+                        +"if(!el||el.closest('input,textarea,select,[draggable=true],[contenteditable=true],[role=separator],.splitHandle'))return false;"
+                        +"for(;el;el=el.parentElement)if(el.scrollTop>0)return false;return true})()";
+                    web.evaluateJavascript(hit,result->{if(id==gesture)eligible="true".equals(result);});
+                }
+            }
+            float dx=Math.abs(event.getX()-startX),dy=event.getY()-startY;
+            if(event.getPointerCount()!=1||action==MotionEvent.ACTION_CANCEL||
+                    (failed?offline:web).canScrollVertically(-1))blocked=true;
+            if(!pulling&&(dy < -dp(6)||(dx>dp(9)&&dx>dy*.7f)))blocked=true;
+            if(action==MotionEvent.ACTION_MOVE&&!blocked&&eligible&&!pulling&&dy>dp(16)){
+                pulling=true;
+                MotionEvent cancel=MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            }
+            boolean end=action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL;
+            if(end)gesture++;
+            if(!pulling)return super.dispatchTouchEvent(event);
+            boolean reload=!blocked&&dy>=dp(84)&&dy>dx*1.5f;
+            pullHint.setVisibility(end||blocked?View.GONE:View.VISIBLE);
+            if(end){
+                pulling=false;
+                if(reload)reloadPage();
+            }else pullHint.setText(reload?"Loslassen zum Neuladen":"↓  Zum Neuladen ziehen");
+            return true;
+        }
+    }
+
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         origin=getPreferences(0).getString("server","");
@@ -150,8 +337,11 @@ public final class MainActivity extends Activity implements NfcAdapter.ReaderCal
             PopupMenu popup=new PopupMenu(this,v,Gravity.END);
             popup.getMenu().add(0,1,0,"Neu laden").setEnabled(!origin.isEmpty());
             popup.getMenu().add(0,2,1,"Servereinstellungen");
+            popup.getMenu().add(0,3,2,getPreferences(0).getBoolean("alerts",false)?
+                    "Benachrichtigungen ausschalten":"Benachrichtigungen einschalten").setEnabled(!origin.isEmpty());
             popup.setOnMenuItemClickListener(item->{
-                if(item.getItemId()==1) web.reload();
+                if(item.getItemId()==1) reloadPage();
+                else if(item.getItemId()==3) toggleAlerts();
                 else configure();
                 return true;
             });
@@ -178,7 +368,7 @@ public final class MainActivity extends Activity implements NfcAdapter.ReaderCal
         settings.setAllowContentAccess(false);
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString()+" SpulenwerkNFC/1.1");
+        settings.setUserAgentString(settings.getUserAgentString()+" SpulenwerkNFC/1.3");
         web.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onShowFileChooser(WebView w,ValueCallback<Uri[]> result,FileChooserParams params){
                 if(!foreground || w.getUrl()==null || !allowed(Uri.parse(w.getUrl()))) return false;
@@ -191,25 +381,117 @@ public final class MainActivity extends Activity implements NfcAdapter.ReaderCal
                 return !allowed(r.getUrl());
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
+                if(allowed(r.getUrl())&&"/api/logout".equals(r.getUrl().getPath())&&"POST".equals(r.getMethod()))
+                    runOnUiThread(MainActivity.this::disableAlerts);
                 return allowed(r.getUrl())?null:new WebResourceResponse("text/plain","utf-8",new ByteArrayInputStream(new byte[0]));
             }
             @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap icon){
                 ready=false;
+                failed=false;
+                retryUrl=url;
+                scheduleCheck(250);
+                progress.setVisibility(View.VISIBLE);
             }
             @Override public void onPageFinished(WebView w,String url){
-                if(allowed(Uri.parse(url))){
+                if(!failed&&allowed(Uri.parse(url))&&w.getUrl()!=null&&allowed(Uri.parse(w.getUrl()))){
+                    progress.setVisibility(View.GONE);
+                    offline.setVisibility(View.GONE);
+                    web.setVisibility(View.VISIBLE);
                     ready=true;
                     deliver();
                 }
             }
             @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){
-                if(r.isForMainFrame()) message("Server nicht erreichbar. WLAN, Adresse und Zertifikat prüfen.");
+                if(r.isForMainFrame())showError(r.getUrl());
+                else if(e.getErrorCode()==ERROR_CONNECT||e.getErrorCode()==ERROR_HOST_LOOKUP||
+                        e.getErrorCode()==ERROR_TIMEOUT||e.getErrorCode()==ERROR_IO)checkServerRequest(r);
+            }
+            @Override public void onReceivedHttpError(WebView w,WebResourceRequest r,WebResourceResponse response){
+                if(response.getStatusCode()<500)return;
+                if(r.isForMainFrame())showError(r.getUrl());
+                else checkServerRequest(r);
+            }
+            private void checkServerRequest(WebResourceRequest r){
+                String path=r.getUrl().getPath();
+                if(!allowed(r.getUrl())||!"GET".equals(r.getMethod())||
+                        !("/api/auth".equals(path)||"/api/state".equals(path)||"/static/app.js".equals(path)))return;
+                // A failed bootstrap can also leave a blank page when /health still works.
+                web.evaluateJavascript("!document.querySelector('#login,#dock,dialog[open]')",value->{
+                    if(!failed&&"true".equals(value))showError(r.getUrl());
+                });
+                if(!failed&&foreground&&deadline==null){
+                    connectionHandler.removeCallbacks(checkConnection);
+                    probeServer();
+                }
             }
         });
-        root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+        PullFrame content=new PullFrame();
+        content.addView(web,new FrameLayout.LayoutParams(-1,-1));
+        offline=errorScreen();
+        content.addView(offline,new FrameLayout.LayoutParams(-1,-1));
+        pullHint=label("",15,Color.rgb(87,228,187));
+        pullHint.setBackgroundColor(Color.rgb(22,37,48));
+        pullHint.setVisibility(View.GONE);
+        content.addView(pullHint,new FrameLayout.LayoutParams(-1,dp(44),Gravity.TOP));
+        progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setVisibility(View.GONE);
+        content.addView(progress,new FrameLayout.LayoutParams(-1,dp(4),Gravity.TOP));
+        root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
         if(origin.isEmpty()) configure();
-        else web.loadUrl(origin+"/");
+        else {
+            openAction(getIntent());
+            if(getPreferences(0).getBoolean("alerts",false)) enableAlerts();
+        }
+    }
+
+    private void openAction(Intent intent){
+        String action=intent.getStringExtra("target");
+        intent.removeExtra("target");
+        String suffix=action!=null&&action.matches("reviews|printer-[0-9]+")?
+                "?alert="+System.currentTimeMillis()+"#action="+action:"";
+        web.loadUrl(origin+"/"+suffix);
+    }
+
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        if(!origin.isEmpty()&&intent.hasExtra("target"))openAction(intent);
+    }
+
+    private void disableAlerts(){
+        getPreferences(0).edit().putBoolean("alerts",false).apply();
+        stopService(new Intent(this,AlertService.class));
+        getSystemService(NotificationManager.class).cancelAll();
+    }
+
+    private void enableAlerts(){
+        String cookie=CookieManager.getInstance().getCookie(origin+"/api/notifications");
+        if(cookie==null||!cookie.contains("sid=")){
+            disableAlerts();
+            message("Zuerst bei Spulenwerk anmelden.");
+            return;
+        }
+        if(!getSystemService(NotificationManager.class).areNotificationsEnabled()){
+            disableAlerts();
+            message("Bitte Benachrichtigungen in Android erlauben.");
+            return;
+        }
+        CookieManager.getInstance().flush();
+        getPreferences(0).edit().putBoolean("alerts",true).apply();
+        startForegroundService(new Intent(this,AlertService.class));
+    }
+
+    private void toggleAlerts(){
+        if(getPreferences(0).getBoolean("alerts",false)){disableAlerts();return;}
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0){
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},45);
+        }else enableAlerts();
+    }
+
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] result){
+        super.onRequestPermissionsResult(code,permissions,result);
+        if(code==45)enableAlerts();
     }
 
     private void configure(){
@@ -227,9 +509,11 @@ public final class MainActivity extends Activity implements NfcAdapter.ReaderCal
         config.getButton(-1).setOnClickListener(v->{
             try {
                 String address=TagId.origin(input.getText().toString());
+                if(!address.equals(origin))disableAlerts();
                 getPreferences(0).edit().putString("server",address).apply();
                 pending=null;
                 ready=false;
+                cancelCheck();
                 origin=address;
                 web.loadUrl(origin+"/");
                 config.dismiss();
@@ -242,12 +526,22 @@ public final class MainActivity extends Activity implements NfcAdapter.ReaderCal
     @Override protected void onResume(){
         super.onResume();
         foreground=true;
+        try{
+            getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(networks,connectionHandler);
+            registered=true;
+        }catch(RuntimeException ignored){ /* The direct probe still works. */ }
+        scheduleCheck(250);
         status.setText(nfc==null?"Kein NFC":nfc.isEnabled()?"NFC bereit":"NFC aktivieren");
         if(nfc!=null) nfc.enableReaderMode(this,this,NfcAdapter.FLAG_READER_NFC_A|
                 NfcAdapter.FLAG_READER_NFC_B|NfcAdapter.FLAG_READER_NFC_F|NfcAdapter.FLAG_READER_NFC_V,null);
     }
     @Override protected void onPause(){
         foreground=false;
+        if(registered){
+            getSystemService(ConnectivityManager.class).unregisterNetworkCallback(networks);
+            registered=false;
+        }
+        cancelCheck();
         if(nfc!=null) nfc.disableReaderMode(this);
         super.onPause();
     }

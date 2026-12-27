@@ -3,7 +3,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && mkdir /data && chown 10001:10001 /data
 COPY *.py ./
-COPY Spulenwerk-NFC-1.1.0.apk ./
+COPY Spulenwerk-NFC-1.3.1.apk ./
 COPY static ./static
 ENV DATA_DIR=/data PYTHONDONTWRITEBYTECODE=1
 USER 10001:10001

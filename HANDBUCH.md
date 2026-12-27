@@ -1,25 +1,136 @@
 # Spulenwerk – lokale Filamentverwaltung
 
+## AMS-Terminal koppeln
+
+Spulenwerk 1.21.0 unterstützt das ESP32-S3-AMS-Terminal mit PN532. Jedes Konto hat eine eigene Terminalliste. Vor dem Update das Datenverzeichnis einschließlich `bestand.sqlite` und `printer.key` sichern. Die vorhandenen Terminalschlüssel der Variante 1.20.4-ams.1 werden beim Start übernommen. In Docker im bisherigen Compose-Projekt mit demselben Volume `docker compose up -d --build` ausführen.
+
+1. Terminal und Server im selben lokalen IPv4-Netz verbinden. Der Gerätedienst benötigt `SCALES=1` auch ohne Waage. Die Firmware nutzt UDP 42100 zum Server, TCP 443 zum Terminal beim Koppeln und TCP 8443 zum Server für die anschließenden Anfragen.
+2. Im gewünschten Konto **Einstellungen → Geräte → AMS-Terminals → Terminal koppeln** wählen. Am Gerät **Koppeln** antippen. Die Suche läuft bis zu fünf Minuten.
+3. Den vollständigen Fingerabdruck mit dem Display vergleichen. Bei Übereinstimmung die achtstellige PIN eingeben und **AMS-Terminal koppeln** bestätigen. Nach dem Neustart kann das Terminal unter **Geräte** umbenannt werden.
+4. Eine aktive Spule mit hinterlegter NFC-Kennung scannen. Drucker, AMS oder AMS HT und Fach wählen. Belegung kontrollieren und **Speichern** antippen. Die Änderung gilt für Spulenwerk. Der Drucker erhält keinen Schreibbefehl. Während eines Drucks bleibt die Zuordnung gesperrt.
+
+**Externe Eingänge ab 1.22.1.** Am H2C stehen EX1 (`ext0`) und EX2 (`ext1`) auf der Terminalseite **Extern** nach den AMS- und HT-Fächern. Die Webansicht nennt sie **Extern 1** und **Extern 2**. Beide Plätze sind unabhängig von AMS 1 Fach 1 (`0:0`). Scanne die Spule, wähle den Drucker und den externen Platz und bestätige mit **Speichern**. Bei anderen Modellen zeigt das Terminal extern konfigurierte, gemeldete oder bereits belegte Eingänge. Eine bestehende Kopplung bleibt erhalten.
+
+**Übersicht ohne Tag.** Das gekoppelte Terminal kann alle 15 Sekunden die Belegung abrufen. Spulenwerk verwendet vorhandene Druckerberichte und die Live-Auswertung. Bei einem Ausfall bleiben die zuletzt bekannten Fächer sichtbar. Gewicht und Verbrauch werden beim Abruf nicht gebucht. Nach einem Update bleibt die Kopplung erhalten.
+
+**Geräteschnittstelle.** Über TLS-PSK liefert `PUT /v1/ams/lookup` mit `{"overview":true}` das Feld `roll` mit dem Wert `null` und das Array `printers`. Mit `{"nfc":"R11"}` enthält `roll` die aktive Spule des Kontos. Unbekannte oder archivierte Tags liefern HTTP 404. Pro Drucker enthalten `keys` alle Fächer, `mapping.slots` die Belegung und `colors` die Farben. `amounts` enthält je zugewiesener Spule `used` und `remaining` in Milligramm. Unbekannte Werte sind `null`. Der virtuelle Rest berücksichtigt bereits verteilte Rollenwechsel. Bei `offline` ist der gespeicherte Bestand maßgeblich. Ohne Live-Überwachung gilt der letzte manuell empfangene Status. Änderungen erfolgen ausschließlich über die bestehende Zuordnung mit `PUT /v1/ams/slot`.
+
+Der letzte Kontakt zeigt den Zeitpunkt der letzten Anfrage. **Zugriff entziehen** sperrt nur dieses Terminal. Bei geänderter Server-IP das Terminal neu koppeln und den alten Eintrag entfernen.
+
 ## Navigation und AMS ab 1.14.0
 
-Wische im **Bestand** nach links zu **AMS** und dort nach rechts zurück. Bei geöffneten Menüs und Dialogen bleibt der Reiter aktiv. In beiden Ansichten kannst du im Materialfilter mehrere Materialien gleichzeitig ankreuzen. Öffne rechts oben **Menü → Einstellungen**, um Geräte, Daten, Spulen, Spulentypen oder die Historie aufzurufen. **Papierkorb** und **Abmelden** findest du direkt im Menü. Ein Klick außerhalb oder die Esc-Taste schließt es.
+Wische im **Bestand** nach links zu **AMS** und dort nach rechts zurück. Bei geöffneten Menüs und Dialogen bleibt der Reiter aktiv. In beiden Ansichten kannst du im Materialfilter mehrere Materialien gleichzeitig ankreuzen.
+
+Unter **Bestand → Filter → Restgewicht** setzt der linke Griff die Untergrenze und der rechte die Obergrenze. Der Bereich gilt für die angezeigten vollen Gramm einschließlich beider Grenzen. Gleiche Werte filtern nach einem einzelnen Gewicht. Entferne das Häkchen, um den Filter zurückzusetzen und auch Spulen über 1.000 g oder mit unbekanntem Gewicht zu sehen. Über **Sortierung** lässt sich die Restmenge aufsteigend oder absteigend sortieren. Öffne rechts oben **Menü → Einstellungen**, um Geräte, Daten, Spulen, Spulentypen oder die Historie aufzurufen. **Papierkorb** und **Abmelden** findest du direkt im Menü. Ein Klick außerhalb oder die Esc-Taste schließt es.
 
 **AMS** zeigt den ausgewählten Drucker. Die Auswahlliste zeigt auch den Druckstatus. Beim ersten Öffnen hat ein laufender Druck Vorrang. Die Auswahl und Spaltenbreiten bleiben auf dem Gerät gespeichert. Ziehe die Trennlinie, verwende die Pfeiltasten oder setze die Breite mit einem Doppelklick zurück. Auf kleinen Bildschirmen stehen die Hauptbereiche untereinander. Die aktive Spulenliste lässt sich nach Material, Farbe und Hersteller sowie per Textsuche einschränken.
 
 ### Virtueller Verbrauch
 
-Enthält die Druckdatei ein Vorschaubild der gewählten Druckplatte, erscheint es in der Live-Ansicht. Tippe darauf, um es zu vergrößern. Unter jedem belegten AMS-Fach öffnet die Restmenge die Spulendetails im Bestand.
+Enthält die Druckdatei ein Vorschaubild der gewählten Druckplatte, erscheint es in der Live-Ansicht. Tippe darauf, um es zu vergrößern. Tippe unter einem belegten AMS-Fach auf die Spule oder die Restmenge. Die Details öffnen sich über der AMS-Ansicht. Beim Schließen bleiben Druckerauswahl und Filter erhalten.
+
+Die Spulendetails zeigen den gebuchten Bestand als Anteil der Originalfüllung. „Verbraucht“ ist die Differenz zur Originalfüllung und berücksichtigt auch Wiegungen und Korrekturen. Der laufende Druck erscheint separat mit dem geschätzten Verbrauch und der virtuellen Restmenge. Unter **Letzte Drucke** stehen bis zu fünf gebuchte Drucke mit dem Verbrauch dieser Spule. Die vollständige Historie und die Fotoverwaltung kannst du darunter aufklappen.
 
 1. Unter **Menü → Einstellungen → Geräte** die Live-Überwachung des Druckers einschalten. Der Server benötigt lokalen MQTT-Zugriff und Zugriff auf implizites FTPS über TCP 990 und den passiven Datenkanal. Er nutzt den hinterlegten LAN-Code erst nach Abgleich mit dem MQTT-Zertifikat.
-2. Spulenwerk sucht anhand des Dateinamens oder Auftragsnamens im Hauptverzeichnis und unter `/cache`. Es liest G-Code oder eine geslicte 3MF-Datei mit eindeutig erkennbarer Druckplatte. Temporäre Dateien werden nach der Analyse geschlossen und entfernt. Das Downloadlimit liegt bei 256 MiB, die entpackte G-Code-Datei darf maximal 512 MiB groß sein. Bei fehlender eindeutiger Datei, abweichender Layerzahl oder blockiertem Zugriff erscheint ein Hinweis.
+2. Spulenwerk vergleicht den gemeldeten Datei- oder Auftragsnamen mit dem Hauptverzeichnis und `/cache`. Es berücksichtigt kodierte Leerzeichen, Pluszeichen, Punkte und Unterstriche und fordert den Originalnamen des Treffers an. Es liest G-Code oder eine geslicte 3MF-Datei mit eindeutig erkennbarer Druckplatte. Temporäre Dateien werden nach der Analyse geschlossen und entfernt. Das Downloadlimit liegt bei 256 MiB, die entpackte G-Code-Datei darf maximal 512 MiB groß sein. Bei fehlender eindeutiger Datei, abweichender Layerzahl oder blockiertem Zugriff erscheint ein Hinweis.
 3. **Bisher** summiert abgeschlossene Layer. **Dieser Layer** ist der Bedarf der gesamten aktuellen Schicht. **Gesamtplan** umfasst den ganzen Auftrag. Nach Abschluss zählt auch der letzte Layer. Kleine Mengen unter einem Gramm erscheinen in Milligramm. Die Anzeige folgt den gemeldeten Layerwechseln und holt übersprungene Meldungen über die kumulierten Werte nach.
 4. **Layer und Fächer** zeigt Verbrauch und Durchschnitt bis zu einer beliebigen Schicht. T0, T1 usw. sind Filamente des Slicers. Fehlt die Zuordnung des Druckers, kann Spulenwerk bei nur einem Filament das aktive Fach verwenden. Mehrdeutige Zuordnungen hier manuell setzen. Diese Zuordnung gilt für die Anzeige und die G-Code-Buchung des aktuellen Auftrags.
 
 Die Berechnung verteilt das vom Slicer angegebene Filamentgewicht anhand der Extrusionswege. Sie berücksichtigt Werkzeugwechsel, Rückzüge, relative und absolute Extrusion sowie Positionsrücksetzungen. Ohne Gewichtsangabe dienen Durchmesser und Dichte als Grundlage. Fehlende Angaben werden mit 1,75 mm und Materialrichtwerten ergänzt, bei unbekanntem Material mit 1,24 g/cm³. Spülvorgänge, Startsequenzen und druckerspezifische Makros können die Schätzung beeinflussen.
 
-Während des Drucks und in Pausen zeigt Spulenwerk die Restmenge nach den abgeschlossenen Schichten vorläufig an. Erst am Ende wird gebucht. Bei Erfolg hat ein passender Slicer-Plan Vorrang vor der G-Code-Berechnung. Bei Abbruch oder Fehler berücksichtigt Spulenwerk nur abgeschlossene Schichten. Alternativ kann die aktivierte AMS-Schätzung greifen. Fehlen verlässliche Daten, bleibt ein Prüffall offen.
+### Manuellen Verbrauch buchen
+
+Öffne eine aktive Spule und wähle hinter **Korrektur** die Schaltfläche **Manueller Verbrauch buchen**. Gib die verbrauchte Menge in Gramm ein, zum Beispiel `14` oder `14,7`. Der Dialog zeigt vor der Bestätigung den neuen Restbestand. Mit **Verbindlich buchen** wird der Verbrauch abgezogen und in der Historie erfasst. **Korrektur** setzt dagegen den absoluten Restbestand. Bei einem bereits automatisch abgerechneten Druck würde eine weitere Buchung die Menge erneut abziehen.
+
+### Konten und Anmeldung
+
+Bei der Ersteinrichtung erhält das erste Konto Administratorrechte. Beim Update von 1.18.0 übernimmt das älteste vorhandene Administratorkonto den bisher gemeinsamen Bestand, alle Geräte, Fotos und Buchungen. Die frühere Datenbank enthält keine zuverlässige Zuordnung zu einzelnen Personen. Alle anderen Konten beginnen mit leerem Bestand und dem Spulentyp Standard. Bei älteren Installationen mit einem gemeinsamen Passwort heißt das übernommene Konto **admin**.
+
+**Menü → Mein Konto** öffnet die persönlichen Anmeldedaten. Für eine Umbenennung den neuen Namen und das aktuelle Passwort eingeben und die beiden Felder für das neue Passwort leer lassen. Der Bestand bleibt erhalten. Anschließend auf allen Geräten neu anmelden.
+
+Jedes Konto verwaltet eigene Spulen, NFC-Tags, Fotos, Spulentypen, Papierkorb, Buchungen und Geräte. Auch AMS, Waagenabgleich und Benachrichtigungen sind getrennt. Dieselbe Tag-ID kann in verschiedenen Konten vorkommen. Ein bestimmter Drucker kann jeweils einem Konto zugeordnet sein. Beim Wechsel eine Waage zuerst entkoppeln und den bisherigen lokalen Bestand auf der Waage sichern und entfernen, damit er beim Koppeln nicht erneut importiert wird.
+
+Unter **Menü → Administrationseinstellungen** können Administratoren Konten anlegen, deaktivieren, Rollen ändern und das Anmeldeprotokoll lesen. Anmeldedaten bestehender Konten kann nur die jeweilige Person ändern. Konten mit Geräten oder Spulen lassen sich deaktivieren. Die Trennung gilt innerhalb der Anwendung. Wer direkt auf die Serverdateien zugreifen kann, kann die gemeinsame Datenbank lesen.
+
+Ein Sitzungscookie pro Browser bleibt bis 30 Tage nach dem letzten Besuch gültig, auch über Serverneustarts hinweg. Auf gemeinsam genutzten Rechnern abmelden. Für verschlüsselte Übertragung HTTPS verwenden. Der Browser erhält bei HTTPS ein Secure-Cookie.
+
+Nach fünf aufeinanderfolgenden Fehlversuchen sperrt Spulenwerk neue Anmeldungen von dieser IP für zwei Stunden. Eine erfolgreiche Anmeldung setzt den Zähler zurück. Hinter derselben IP sind mehrere Nutzer gemeinsam betroffen. Bei einem Reverse-Proxy nur die eigenen Proxy-Adressen in [Uvicorn](https://www.uvicorn.org/settings/) als vertrauenswürdig konfigurieren. Die Administration zeigt aktive Sperren und die letzten 2.000 Ereignisse mit Zeitpunkt, IP-Adresse und Beschreibung.
+
+### Benachrichtigungsverlauf
+
+Die Glocke neben **Menü** zeigt die Zahl der ungelesenen Meldungen deines Kontos. Öffne eine Meldung, um zum Drucker oder den offenen Prüffällen zu gelangen. **Alle als gelesen markieren** lässt den Verlauf und die Buchungen unverändert. **Ältere anzeigen** lädt die nächsten 30 Meldungen.
+
+Wische eine Meldung nach links oder rechts oder tippe auf das Papierkorbsymbol daneben, um sie aus deinem Verlauf zu löschen. Kurzes Schieben bricht den Vorgang ab. Eine laufende Störung bleibt bis zu einer Änderung ausgeblendet. Offene Prüffälle und Buchungen bleiben erhalten.
+
+Der Verlauf beginnt mit Version 1.23.0. Spulenwerk speichert die Meldungen, die der Server beim Abruf durch die App zurückgibt. Wiederholte Abrufe derselben aktiven Meldung erzeugen keinen weiteren Eintrag. Der Zeitstempel gibt den ersten Versand an. Ob Android die Meldung tatsächlich angezeigt hat, erfährt der Server nicht.
+
+### Android-Benachrichtigungen
+
+**Android 1.3.1.** Die App prüft beim Öffnen, bei der Rückkehr in den Vordergrund und bei einem Netzwechsel den Server über `/health`. Dieser Pfad muss auch über einen vorgeschalteten Proxy erreichbar sein. Bei ausbleibender Antwort erscheint nach etwa fünf Sekunden die Offline-Seite. Während die App sichtbar ist, versucht sie es nach 15 Sekunden wieder. Funktioniert der Zugriff über Mobilfunk oder VPN, bleibt die Ansicht nutzbar.
+
+**Seite neu laden.** Am oberen Seitenrand nach unten ziehen und bei „Loslassen zum Neuladen“ loslassen. Die gesamte Seite wird neu geladen. Nicht gespeicherte Eingaben können verloren gehen. Bei fehlgeschlagenem Verbindungsaufbau erscheint eine gebrochene Filamentrolle. Über „Erneut versuchen“ lässt sich die Verbindung neu aufbauen. Unter „Servereinstellungen“ kannst du die Adresse ändern.
+
+Nach der Anmeldung unter **Menü → Einstellungen → Android-App herunterladen** die signierte APK 1.3.1 installieren. In der App anmelden, **⋮ → Benachrichtigungen einschalten** wählen und die [Android-Berechtigung](https://developer.android.com/develop/ui/views/notifications/notification-permission) erlauben. Die dauerhafte Statusmeldung zeigt den Verbindungszustand. Die App hält eine Anfrage an Spulenwerk offen. Der Server meldet Änderungen direkt über diese Verbindung. Dafür ist kein externer Push-Dienst eingerichtet.
+
+**HMS 05000500-00010031.** Seit 1.23.3 fasst Spulenwerk diesen möglichen Studio-Kompatibilitätshinweis pro Drucker zusammen, bis zwei HMS-Listen ohne den Code mindestens 24 Stunden auseinanderliegen und der Code dazwischen nicht auftritt. Unter Einstellungen → Geräte kannst du am jeweiligen Drucker nur diesen Code stummschalten oder wieder melden lassen. Das gilt für Glocke und Android. Bestehende Einträge lassen sich über den Papierkorb entfernen. Die MQTT-Daten bleiben unverändert.
+
+**Andere HMS-Hinweise.** Ab Serverversion 1.23.2 erhält jeder aktive HMS-Code eines Druckers eine eigene Meldung. Auftragswechsel, andere Druckerfehler, fehlende HMS-Daten und erneute Verbindungsversuche lösen keine Wiederholung aus. Ein Code gilt als behoben, wenn er in zwei ausdrücklich gemeldeten HMS-Listen mit mindestens zwei Minuten Abstand fehlt und dazwischen nicht wieder auftritt. Andere Codes meldet der Server sofort. Android 1.2.2 merkt sich bereits angezeigte HMS-Hinweise auch bei einem Neustart des Benachrichtigungsdienstes.
+
+**Verbindungsprobleme.** Spulenwerk führt pro Drucker eine Meldung je Ausfall. Weitere Verbindungsversuche und die Bestätigung des MQTT-Abonnements ändern sie nicht. Erst ein neuer Statusbericht des Druckers beendet die Störung. Fällt der Drucker danach wieder aus, erhält die App eine neue Meldung. Die App 1.2.2 speichert die zuletzt gemeldete Ausfallkennung je Server und Drucker. Dadurch bleibt dieselbe Warnung auch nach einem Neustart des Benachrichtigungsdienstes stumm.
+
+Ab Spulenwerk 1.21.1 meldet die App ab Version 1.2.0 auch **Druck fertig** mit Drucker und Auftragsname. Dafür muss die Live-Überwachung den laufenden Auftrag und dessen Abschluss (`FINISH`) erfassen. Der Server hält die Meldung pro Drucker bis zum nächsten Druckstart, höchstens zwölf Stunden, bereit. Sie erscheint auch dann, wenn noch eine Buchung zu prüfen ist. Die vorhandene App nutzt dafür den Benachrichtigungskanal **Aktion erforderlich**. Bei aktiver Verbindung steht in der Statusleiste **Drucker und Buchungen werden überwacht**.
+
+Druckfehler, HMS-Hinweise, Pausen, Verbindungsfehler und offene Buchungen erscheinen als eigene Meldungen. Antippen öffnet den Drucker unter AMS oder die Prüffälle. Für laufende Druckmeldungen die Live-Überwachung am jeweiligen Drucker einschalten. Ohne Live-Überwachung ist nur der zuletzt abgerufene Stand bekannt. Nach einer Unterbrechung werden noch aktive Hinweise nachgeladen. Kurze Ereignisse während einer Unterbrechung können fehlen.
+
+Das Telefon muss den Server erreichen können. Android kann die Verbindung bei Energiesparmaßnahmen unterbrechen. Abmelden, Serverwechsel oder eine abgelaufene Sitzung beenden die Überwachung. Nach der nächsten Anmeldung bei Bedarf wieder einschalten. Über **⋮ → Benachrichtigungen ausschalten** lässt sich der Dienst beenden.
+
+### MQTT-Protokoll
+
+**Menü → Einstellungen → Log → MQTT-Log** zeigt die Nachrichten der eigenen Drucker mit Empfangszeit, Druckername und Meldungstyp. Die Liste lässt sich nach Drucker filtern. Beim Aufklappen erscheinen Thema, QoS, Größe und Inhalt. Die erste Seite lädt alle drei Sekunden nach, solange keine Nachricht geöffnet ist. Pro Seite werden 50 Meldungen angezeigt.
+
+Spulenwerk protokolliert die empfangenen Nachrichten des abonnierten Kanals `device/<Seriennummer>/report`, einschließlich anderer Meldungen als Druckstatus. Bei laufender Live-Überwachung geschieht dies kontinuierlich, sonst während einer manuellen Statusabfrage. Frühere oder während einer Trennung gesendete Nachrichten lassen sich nicht nachträglich abrufen. Bekannte Zugangsfelder werden ausgeblendet. JSON-Nachrichten über 1 MiB werden kompakt gespeichert. Binärdaten erscheinen als Base64. Vor dem Teilen den Inhalt auf private Angaben prüfen.
+
+Die Daten bleiben bei einem Neustart erhalten. Standardmäßig werden die letzten 10.000 Nachrichten je Drucker gespeichert. In der Docker-Datei `.env` lässt sich `MQTT_LOG_LIMIT` anpassen. Mit `0` wächst das Protokoll unbegrenzt. Beim Entfernen eines Druckers werden seine Meldungen gelöscht. Persönliche Sicherungen enthalten keine MQTT-Protokolle.
+
+### Druckeransicht unter AMS
+
+Tippe in der AMS-Grafik oben auf das Fach, um die Zuordnung zu ändern. Über die Spulen-ID oder das Restgewicht öffnest du die Details. „Virtuell“ kennzeichnet die berechnete Restmenge vor der Buchung. Der farbige Füllstand im AMS zeigt den Rest in Prozent der Originalfüllung. Während des Drucks zieht Spulenwerk den bisherigen virtuellen Verbrauch vom Bestand ab. Bei fehlender Originalfüllung entfällt die Prozentanzeige. Die Verbrauchszeile erscheint erst ab einem gerundeten Gramm. In der Liste aktiver Spulen erscheint das erste Foto mit einem Farbpunkt oder das Spulensymbol, falls kein Bild verfügbar ist.
+
+**Lagerwert im Bestand.** Die Kennzahl addiert für alle aktiven Rollen den Kaufpreis multipliziert mit dem Anteil der gebuchten Restmenge an der Originalfüllung. Der Wert je Spule ist auf den Kaufpreis begrenzt. Die Summe wird auf Cent gerundet. Bei fehlendem Kaufpreis, unbekanntem Restgewicht oder fehlender bzw. ungültiger Originalfüllung bleibt die Rolle unberücksichtigt. Filter ändern den Gesamtwert nicht. Laufende Drucke zählen erst nach der Buchung.
+
+**MQTT-Status beim Start.** Seit 1.23.5 abonniert die Live-Überwachung pro Drucker ausschließlich `device/<Seriennummer>/report`. Sobald das Abonnement bestätigt ist, fordert Spulenwerk mit `pushall` auf `device/<Seriennummer>/request` einmalig den Gesamtstatus an. Das gilt auch für Drucke, die während der Serverpause begonnen haben. Bei schnellen Wiederverbindungen innerhalb von fünf Minuten wird die Anfrage im laufenden Überwachungsdienst nicht wiederholt. Es gibt keine periodischen Abfragen oder Drucksteuerung.
+
+**Erneut drucken.** Seit 1.23.10 löst der Wechsel vom abgeschlossenen oder vorbereiteten Auftrag zum laufenden Druck erneut `pushall` aus. Das gilt auch bei unveränderter Auftragskennung. Pause und Fortsetzen lösen keine Abfrage aus. Beim P1P bleibt ein Mindestabstand von fünf Minuten. Eine interne Datei wie `Metadata/plate_1.gcode` bezeichnet die Druckplatte innerhalb der 3MF-Datei. Fehlt der äußere Pfad, vergleicht Spulenwerk Dateinamen und Layerzahlen in `/` und `/cache`. Bleibt die Auswahl mehrdeutig, nutze „Druckdatei auswählen“.
+
+Welche Felder der Drucker liefert, hängt von der Firmware ab. Auch ohne Antwort werden normale Statusmeldungen weiter verarbeitet. Bei laufendem Druck prüft Spulenwerk den Zwischenspeicher und lädt bei Bedarf die Datei per FTPS über die konfigurierte IP und den LAN-Code. Der Verbrauch wird aus G-Code und Layerstand berechnet. Unter **Einstellungen → Log → MQTT-Log** sind die eingehenden Meldungen sichtbar. Eine Anfrage allein bestätigt keinen erfolgreichen Abruf.
+
+**Neustart während des Drucks.** Ab 1.23.4 speichert Spulenwerk die ausgewerteten Layerdaten mit den Zeichenpfaden und der verfügbaren Vorschau im Datenverzeichnis des laufenden Auftrags. Die Originaldatei wird nicht dauerhaft abgelegt. Nach Abschluss oder Abbruch wird der Zwischenspeicher entfernt. Bei einem Neustart müssen das Datenvolume erhalten bleiben und die neuen Druckermeldungen zum Auftrag passen. Für den aktuellen Verbrauch ist die aktuelle Layernummer erforderlich. Bei älteren Aufträgen ohne Zwischenspeicher versucht der Server die Datei erneut zu laden. Bei Bedarf in der Live-Ansicht „G-Code erneut abrufen“ oder „Druckdatei auswählen“ verwenden.
+
+Auf breiten Bildschirmen steht links der ausgewählte Drucker und rechts die Liste aktiver Spulen. Die Trennlinie ist verschiebbar. Auf dem Handy steht der Drucker oberhalb der Spulen. Bei eingeklappter Live-Ansicht zeigt ein laufender Druck die Jobvorschau, die aktuelle Layergrafik, den Layerstand und den bisherigen sowie geplanten Verbrauch, soweit die Druckdatei ausgewertet ist. Sobald der Drucker eine Restlaufzeit meldet, erscheinen darunter die verbleibende Zeit und die voraussichtliche Uhrzeit der Fertigstellung. Bei einer Druckpause steht dort „Pausiert“.
+
+Spulenwerk speichert die ausgewerteten G-Code-Gesamtmengen beim laufenden Auftrag. Bei einem bestätigten erfolgreichen Abschluss kann es nach einer Unterbrechung darauf zurückgreifen, wenn Auftrag, Fächer und Spulen eindeutig sind. Zurückgesetzte leere Abschlussfelder ersetzen die zuletzt gemeldeten Auftragsdaten nicht. Bei Widersprüchen bleibt die Buchung zur Prüfung offen.
+
+Die Live-Ansicht lässt sich pro Drucker einklappen. Restlaufzeit und geschätztes Ende basieren auf der letzten Zeitmeldung des Druckers. Die vergrößerbare Grafik zeigt die geplanten Extrusionswege des aktuellen Layers, sobald die Druckdatei ausgewertet ist. Die genaue Position der Düse innerhalb des Layers ist unbekannt.
+
+Unter jeder zugewiesenen Spule steht der bisherige Verbrauch in Gramm. Meldet der Drucker eine leere Spule und anschließend ein anderes Fach mit gleichem Material, verteilt Spulenwerk den Verbrauch auf die zugeordneten Rollen. Der gespeicherte Restbestand der ersten Rolle bestimmt den Anteil bis zum Wechsel. Die Ersatzrolle trägt den übrigen Verbrauch. Das ist eine Schätzung. Bei uneindeutiger Aufteilung ist eine Prüfung erforderlich.
+
+**H2C mit elektronischer Weiche.** Bei aktiver Live-Überwachung zeigt Spulenwerk unter AMS und Geräte die vom Drucker gemeldete Filamentquelle. Die aktive Düse bestimmt, welcher Eingang der Weiche relevant ist. Beide Eingänge können gleichzeitig belegt sein. Eine geladene Spule kann auch während einer Pause angezeigt werden. Die Anzeige hängt von den MQTT-Feldern `device.extruder` und `device.fila_switch` ab. Bei abweichenden Angaben die Zuordnung vor der Buchung prüfen.
+
+**Zuordnung prüfen.** Unter **AMS → Layer und Fächer** zeigt Spulenwerk die Werkzeugnummer aus dem G-Code, die Zuordnung des Druckers und das gemeldete aktive Fach, soweit verfügbar. T0 kann auch über das zweite AMS oder ein HT versorgt werden. Bei widersprüchlichen Angaben zu einem einzelnen Filament bleibt die automatische G-Code-Zuordnung offen. Wähle das tatsächlich verwendete Fach und bestätige mit **Zuordnung übernehmen**.
+
+**Druckdatei erkennen.** Öffne unter AMS die Live-Ansicht des Druckers. Dort siehst du nach der Auswertung den Dateipfad und den Grund für die Auswahl. Ein per MQTT gemeldeter vollständiger Pfad unterscheidet das Hauptverzeichnis von `/cache`. Ein Pfad wie `Metadata/plate_1.gcode` bezeichnet dagegen die Platte innerhalb der 3MF-Datei.
+
+Bei bis zu sechs gleich gut passenden Namen vergleicht Spulenwerk die gemeldete Gesamtzahl der Layer mit den G-Code-Daten. Eine vorhandene Layerangabe im Dateikopf muss zur Auswertung passen. Bleiben mehrere Treffer oder lässt sich eine der Dateien nicht prüfen, öffne **Druckdatei auswählen**. Soweit der Drucker die Angaben liefert, helfen Änderungszeit und Abstand zum Druckstart bei der Wahl. Der Start kann auch anhand des Statuswechsels geschätzt sein. Das Datum allein löst keine automatische Auswahl aus, weil du eine ältere Datei erneut drucken kannst.
+
+**Direktstart am Drucker.** Spulenwerk wartet bis zum Druckbeginn nach dem Homing und sucht die Datei über FTPS in `/` und `/cache`. Unter **AMS → G-Code erneut abrufen** lässt sich die Suche wiederholen. Titel und Dateiname können voneinander abweichen. Wenn Spulenwerk die Druckdateien auflisten kann und keine eindeutige Zuordnung findet, öffnet **Datei vom Drucker wählen** eine durchsuchbare Liste. Die tatsächlich gedruckte Datei markieren und **Für diesen Druck laden** drücken. Alternativ über **Lokale Druckdatei auswählen** die geslicte 3MF- oder G-Code-Datei vom Handy oder PC zuordnen. Spulenwerk prüft die gemeldete Layerzahl, sofern verfügbar. Die gleiche Layerzahl allein beweist keine Übereinstimmung. Bei mehreren Druckplatten muss der Drucker die richtige Platte melden. Die ausgewählte Datei bestimmt den Verbrauch für diesen Auftrag.
+
+Während des Drucks und in Pausen zeigt Spulenwerk die Restmenge nach den abgeschlossenen Schichten vorläufig an. Wenn der Drucker den erfolgreichen Abschluss meldet, bucht der Server den vollständigen Verbrauch automatisch je zugeordneter Spule ab. Die App darf dabei geschlossen sein. Bei einem späten Einstieg oder einer Verbindungsunterbrechung genügt ein erkannter laufender Auftrag mit bestätigtem Abschluss, vollständiger G-Code-Auswertung und eindeutiger Spulenzuordnung. Die Historie kennzeichnet die Schätzung. Einzelne übersprungene Objekte und abweichende Spülmengen können den tatsächlichen Verbrauch verändern. Unter **AMS** erscheinen beim Abschluss die gebuchten Mengen oder der Grund für eine ausstehende Prüfung. Die Buchung bleibt in der Historie sichtbar. Bei vollständig beobachteten, erfolgreichen Drucken hat ein passender Slicer-Plan Vorrang vor der G-Code-Berechnung. Bei Abbruch oder Fehler berücksichtigt Spulenwerk nur abgeschlossene Schichten. Alternativ kann die aktivierte AMS-Schätzung greifen. Fehlen verlässliche Daten, bleibt ein Prüffall offen.
 
 ### Prüffälle
+
+Unter **Prüfen** die vorgeschlagenen Spulen und Verbrauchsmengen kontrollieren. Fehlende Angaben ergänzen. **Geprüft – alles okay** zieht die angezeigten Mengen gemeinsam ab und schließt den Fall. Schlägt eine Buchung fehl, bleibt der gesamte Fall offen.
+
+Beim Anlegen oder Bearbeiten einer Spule ein Foto auswählen, **Pipette** aktivieren und auf das Filament tippen. Der HEX-Wert lässt sich erneut auswählen oder zurücksetzen. Erst **Speichern** übernimmt die Änderung. Der Farbname bleibt frei einstellbar.
 
 **Überspringen** nimmt den Eintrag aus der offenen Liste. Unter **Menü → Einstellungen → Historie** lässt er sich erneut prüfen oder über **Zurück zu offenen Fällen** wieder aufnehmen. **Ohne Buchung abschließen** erledigt den Eintrag nach Bestätigung endgültig. In beiden Fällen bleibt das Gewicht unverändert.
 
@@ -51,7 +162,7 @@ Die Suche empfängt nur Ankündigungen am Spulenwerk-Server. Sie benötigt keine
 
 ## Bambu Lab im Cloud-Betrieb ab 1.9.0
 
-Spulenwerk kann mehrere Drucker gleichzeitig über ihr lokales Netzwerk beobachten. Es liest den MQTT-Statuskanal und nutzt für die Layeranalyse FTPS. Spulenwerk veröffentlicht keine Druckerbefehle und benötigt kein Bambu-Kontopasswort. Der LAN-Code selbst kann weitergehende Rechte haben. Den Code vertraulich behandeln. Ob der Drucker während der Cloud-Verbindung lokale Meldungen liefert, hängt von Modell und Firmware ab.
+Spulenwerk kann mehrere Drucker gleichzeitig über ihr lokales Netzwerk beobachten. Es liest den MQTT-Statuskanal und nutzt für die Layeranalyse FTPS. Spulenwerk sendet nur die Statusanfrage `pushall` und benötigt kein Bambu-Kontopasswort. Der LAN-Code selbst kann weitergehende Rechte haben. Den Code vertraulich behandeln. Ob der Drucker während der Cloud-Verbindung lokale Meldungen liefert, hängt von Modell und Firmware ab.
 
 1. Vor dem Update Datenbank und `printer.key` sichern. Den Server mit demselben Datenordner oder Docker-Volume aktualisieren. Nur eine Serverinstanz verwenden.
 2. Am Drucker die Cloud-Verbindung beibehalten und **LAN Only** ausgeschaltet lassen. Für Spulenwerk ist kein Entwicklermodus vorgesehen. Den LAN-Zugangscode am Drucker ablesen. Der Server benötigt Zugriff auf TCP 8883 im Heimnetz.
@@ -70,7 +181,7 @@ Der Server verbindet sich nach einem Neustart automatisch mit aktivierten Profil
 
 - **Einmaliger Slicer-Plan** – Vor dem nächsten Druck den exakten gemeldeten Drucknamen und die Slicer-Schätzung in ganzen Gramm für alle verwendeten Fächer eintragen. Der Plan gilt nur für den nächsten beobachteten Start. Ein übereinstimmender, vollständig beobachteter Druck mit erfolgreichem Abschluss bucht die geplanten Mengen ab. Dieser Weg funktioniert auch ohne AMS-Reststände.
 - **Optionale AMS-Schätzung** – Ohne Plan kann Spulenwerk bei aktivierter Option den Rückgang der gemeldeten Restprozente mit der Originalfüllung multiplizieren. Bei einer 1.000-g-Spule ergeben 65 auf 62 Prozent geschätzte 30 g. Die Spule muss bereits bei der Zuordnung eine eindeutige gemeldete RFID-Kennung haben. Fehlende, steigende oder auf null fallende Reststände sowie unklare Fachwechsel erlauben keine verlässliche Schätzung. Das gilt auch für Drucker, die kein aktives Fach melden.
-- **Prüffall** – Fehlen eindeutige Angaben, beginnt die Beobachtung mitten im Druck oder die Verbindung unterbrochen, erfolgt kein automatischer Abzug. Unter **Historie** den Vorgang prüfen und den tatsächlichen Bestand bei Bedarf mit der Waage korrigieren. Ohne Start- und Endmeldung kann ein ganzer Druck unerkannt bleiben.
+- **Prüffall** – Fehlen eindeutige Angaben zum Auftrag oder zum Verbrauch, erfolgt kein automatischer Abzug. Unter **Historie** den Vorgang prüfen und den tatsächlichen Bestand bei Bedarf mit der Waage korrigieren. Ohne Start- und Endmeldung kann ein ganzer Druck unerkannt bleiben.
 
 Die Quellen **Slicer** und **AMS** in der Historie kennzeichnen Schätzwerte. Ein direkt gemessener Verbrauch pro Rolle steht im lokalen Statuskanal nicht zuverlässig zur Verfügung. Beim Wechsel der Spule oder des Druckauftrags gespeicherte Pläne prüfen. Bei laufendem Druck ist die Zuordnung gesperrt.
 
@@ -96,7 +207,7 @@ Die Auswahl bleibt beim Sortieren bestehen. Ausgefilterte oder zwischenzeitlich 
 
 Den Server mit dem bisherigen Datenordner aktualisieren. Vorher Datenbank und printer.key sichern. Beim Windows-Start wird Pillow automatisch installiert. Docker mit `docker compose up -d --build` im bisherigen Projekt aktualisieren. Die Datei Spulenwerk-NFC-1.1.0.apk gehört neben main.py und darf nicht im öffentlichen static-Ordner liegen.
 
-Auf dem Android-Handy im Browser anmelden und unter **Daten → Android-App herunterladen (APK)** die signierte Version 1.1.0 speichern. Die Adresse `/api/android.apk` verlangt auch beim Direktaufruf eine gültige Sitzung. Die App hat oben rechts das Menü **⋮ → Neu laden / Servereinstellungen**.
+Auf dem Android-Handy im Browser anmelden und unter **Menü → Einstellungen → Android-App herunterladen** die signierte Version 1.3.1 speichern. Die Adresse `/api/android.apk` verlangt auch beim Direktaufruf eine gültige Sitzung. Die App hat oben rechts das Menü **⋮ → Neu laden / Servereinstellungen**.
 
 Unter **Details → Foto aufnehmen** oder **Bild auswählen** wird das neue Foto direkt gespeichert. Beim Anlegen und Bearbeiten wird es erst zusammen mit der Spule gespeichert. Pro Spule sind bis zu zehn Aufnahmen möglich. Das neueste Bild erscheint im Bestand und nach dem NFC-Scan. In den Details lassen sich weitere Bilder über die Miniaturen anzeigen und das ausgewählte Foto einzeln löschen.
 
@@ -222,7 +333,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-[WebUI öffnen](http://localhost:8080). Im Heimnetz die IP des Docker-Hosts anstelle von localhost verwenden. Beim ersten Aufruf sofort das gemeinsame lokale Passwort festlegen. Der erste Besucher richtet den Zugang ein. Nur im vertrauenswürdigen Heimnetz bereitstellen. Standardmäßig ist Port 8080 auf allen Host-Schnittstellen veröffentlicht. HTTP ist unverschlüsselt. Beim Host-Netzwerk den Zugriff über die Host-Firewall begrenzen. Keine Internetfreigabe. Ein Prozess bedient alle Sitzungen. Sie laufen nach zwölf Stunden oder einem Neustart ab.
+[WebUI öffnen](http://localhost:8080). Im Heimnetz die IP des Docker-Hosts anstelle von localhost verwenden. Beim ersten Aufruf sofort das Administratorkonto einrichten. Der erste Besucher richtet den Zugang ein. Nur im vertrauenswürdigen Heimnetz bereitstellen. Standardmäßig ist Port 8080 auf allen Host-Schnittstellen veröffentlicht. HTTP ist unverschlüsselt. Beim Host-Netzwerk den Zugriff über die Host-Firewall begrenzen. Keine Internetfreigabe. Sitzungen laufen nach 30 Tagen ohne Besuch ab.
 
 Für einen anderen Port die Datei .env.example als .env kopieren und PORT ändern. Beim ersten Build werden Basisimage und Pakete heruntergeladen. Im laufenden Betrieb braucht die App keine Cloud. Fehler mit `docker compose logs filament` prüfen. Zum Anhalten `docker compose stop` verwenden. Das benannte Volume bestand enthält /data/bestand.sqlite. Bei Updates denselben Compose-Projektnamen beibehalten, vorher sichern und den Startbefehl wiederholen. Keine Volumes löschen. Migrationen erfolgen beim Start über PRAGMA user_version.
 
@@ -231,14 +342,14 @@ Für einen anderen Port die Datei .env.example als .env kopieren und PORT änder
 1. Unter Bestand eine Rolle anlegen. Hersteller, Material, Farbname, Farbwert und Durchmesser bestimmen das Produkt. Jede physische Rolle erhält eine eigene Nummer. NFC ist optional und eindeutig. Bei Änderung der Produktdaten wird nur die bearbeitete Rolle neu zugeordnet.
 2. Originalfüllung und aktuellen Rest jeweils ohne Spule in Gramm angeben. Ein leeres Feld bedeutet unbekannt, 0 bedeutet leer. Der Gesamtbestand zählt bekannte Nettogewichte aktiver Rollen. Als Startwert für die Warnschwelle sind 100 g voreingestellt.
 3. Über Verbrauch buchen eine Menge abziehen. Über Details → Korrektur den neuen absoluten Nettobestand setzen und den Grund festhalten. Über Details lässt sich die Rolle auch archivieren. Zum Reaktivieren den Statusfilter Archiv wählen.
-4. Unter Historie stehen alle Buchungen mit Uhrzeit, Ereignis-ID und Bestand danach. Bei Prüffällen das Ereignis aufklappen, die beteiligten Rollen nachprüfen und den Bestand korrigieren. Die erste Bestätigung schließt den Fall. Bei mehreren betroffenen Rollen die anderen Bestände separat korrigieren. Ein widersprüchlicher Auftrag wird insgesamt zurückgestellt.
+4. Unter Historie stehen alle Buchungen mit Uhrzeit, Ereignis-ID und Bestand danach. Bei Prüffällen das Ereignis aufklappen, die beteiligten Rollen nachprüfen und den Bestand korrigieren. Mit „Geprüft – alles okay“ alle betroffenen Rollen gemeinsam buchen. Ein widersprüchlicher Auftrag wird insgesamt zurückgestellt.
 5. Die Kosten pro Verbrauch ergeben sich aus dem Kaufpreis und der Originalfüllung, gerundet auf Cent. Bei unbekannten Angaben bleiben sie offen.
 
 ## Sicherung und Wiederherstellung
 
-Unter Daten die vollständige SQLite-Sicherung herunterladen. Geschützt aufbewahren, sie enthält den Passwortprüfwert. CSV ist nur ein Rollenexport mit Gewichten in mg, Preis in Cent und Durchmesser in mm.
+Unter **Daten** lässt sich eine persönliche SQLite-Sicherung herunterladen. Sie enthält nur das eigene Konto mit Passwortprüfwert, Bestand und Geräten. Anmeldesitzungen und Sicherheitsprotokolle sind ausgeschlossen. Für eine Gesamtsicherung den Server stoppen und das gesamte Datenverzeichnis einschließlich printer.key sichern. CSV ist nur ein Rollenexport mit Gewichten in mg, Preis in Cent und Durchmesser in mm.
 
-Für die Wiederherstellung zuerst den aktuellen Stand separat sichern. Die gewünschte vertrauenswürdige Sicherung als bestand.sqlite neben compose.yaml ablegen. Die folgenden Befehle ersetzen die Datenbank im vorhandenen Volume. Vor dem Kopieren den Dienst stoppen. Bei einem Fehler abbrechen.
+**Eine persönliche Sicherung niemals über eine Mehrbenutzerdatenbank spielen.** Sie ersetzt den gesamten Serverbestand durch ein einzelnes Konto. Die folgenden Schritte sind ausschließlich für eine vollständige Serversicherung vorgesehen. Zuerst den aktuellen Stand separat sichern. Die gewünschte vertrauenswürdige Sicherung als bestand.sqlite neben compose.yaml ablegen. Die folgenden Befehle ersetzen die Datenbank im vorhandenen Volume. Vor dem Kopieren den Dienst stoppen. Bei einem Fehler abbrechen.
 
 ```sh
 docker compose stop filament
@@ -278,7 +389,11 @@ Gleicher Ursprung wie die WebUI. JSON senden, Sitzungscookie behalten und bei Ä
 | PUT /api/printers/{id}/slot | Einzelnes Fach ändern (revision, slot, roll als Spulennummer oder null). Mit roll gleich null und zusätzlichem Feld nfc wird die aktive Spule per Tag zugeordnet. |
 | PUT /api/printers/{id}/mapping | Fächer, optionalen Slicer-Plan in ganzen Gramm und AMS-Schätzung speichern |
 | GET /api/auth | Ersteinrichtung und Anmeldestatus |
-| POST /api/auth | password und setup als Boolean für Ersteinrichtung oder Anmeldung |
+| POST /api/auth | username, password und setup (Boolean) für Ersteinrichtung oder Anmeldung |
+| POST /api/password | Eigene Anmeldedaten mit current, username und optionalem password ändern |
+| GET /api/admin/access | Anmeldeprotokoll und IP-Sperren |
+| GET, POST /api/admin/users | Konten anzeigen und anlegen |
+| PUT, DELETE /api/admin/users/{id} | Konto ändern oder löschen |
 | POST /api/logout | Sitzung löschen |
 | GET /api/state | Rollen, Ereignisse, Druckerprofile und revision. Optional since mit der letzten revision übergeben, bei unverändertem Stand HTTP 204. |
 | GET /api/scales | Kopplungsfenster, Geräte, letzte Meldung und Größe des Bestands |
@@ -303,11 +418,12 @@ Gleicher Ursprung wie die WebUI. JSON senden, Sitzungscookie behalten und bei Ä
 | DELETE /api/trash?revision=… | Papierkorb leeren, optional mit rid auf eine Spule beschränken |
 | POST /api/trash/bulk | Auswahl mit ids, revision und action (restore oder purge) verarbeiten. Bei restore optional without_tag mit den bestätigten Spulennummern |
 | POST /api/events | Buchung oder Prüffall anlegen |
-| POST /api/events/review | Prüffall zurückstellen, wieder öffnen oder ohne Buchung schließen |
+| POST /api/events/review | Prüffall bestätigen und buchen, zurückstellen, wieder öffnen oder ohne Buchung schließen |
 | GET /api/printers/{pid}/layer/{layer}?token=… | Virtueller Verbrauch für die gewünschte Schicht |
 | PUT /api/printers/{pid}/tools | Filamentzuordnung für die laufende Schätzung |
 | GET /api/export | Rollen-CSV |
-| GET /api/backup | SQLite-Snapshot |
+| GET /api/backup | Persönlicher SQLite-Snapshot |
+| GET /api/notifications | Aktive Hinweise, optional mit since auf Änderungen warten |
 
 Beispiel für einen simulierten Abschluss mit 42 g. Für Wiederholungsmeldungen dieselbe ID und denselben Inhalt verwenden. Ein neuer Druck derselben Datei braucht eine neue ID.
 

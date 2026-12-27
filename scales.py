@@ -19,7 +19,7 @@ from typing import Literal
 import sqlite3
 from cryptography.fernet import InvalidToken
 from scale_store import exchange, snapshot, LIMIT
-from scale_control import Controls
+from scale_control import Controls, Label
 
 NETWORKS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")]
 log = logging.getLogger("uvicorn.error")
@@ -33,6 +33,10 @@ class Approval(BaseModel):
     priority: Literal["server","scale"] = "server"
     fingerprint: str = Field(pattern=r"^[A-F0-9]{64}$")
     pin: str = Field(pattern=r"^[0-9]{8}$")
+
+
+def device_table(device):
+    return "terminals" if device.startswith("ams-") else "scales"
 
 
 class DeviceHandler(http.server.BaseHTTPRequestHandler):
@@ -61,7 +65,7 @@ class DeviceHandler(http.server.BaseHTTPRequestHandler):
         if not identity:
             return b""
         with self.server.link.database() as db:
-            row = db.execute("SELECT secret FROM scales WHERE device=?",(identity,)).fetchone()
+            row = db.execute(f"SELECT secret FROM {device_table(identity)} WHERE device=?",(identity,)).fetchone()
         if row:
             try:
                 key = self.server.link.cipher().decrypt(row[0])
@@ -89,7 +93,17 @@ class DeviceHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             length = int(self.headers.get("Content-Length","0"))
-            if self.path=="/v1/control" and self.command=="PUT" and 0<length<=2048:
+            if self.device.startswith("ams-"):
+                if self.command!="PUT" or self.path not in ("/v1/ams/lookup","/v1/ams/slot") or not 0<length<=1024:
+                    status,tag,body=403,None,b""
+                else:
+                    try:
+                        result=self.server.link.ams(self.device,self.path,json.loads(self.rfile.read(length)))
+                        status=200
+                    except HTTPException as exc:
+                        status,result=exc.status_code,dict(detail=exc.detail)
+                    tag,body=None,json.dumps(result,ensure_ascii=False).encode()
+            elif self.path=="/v1/control" and self.command=="PUT" and 0<length<=2048:
                 status,tag,body = self.server.link.controls.report(
                     self.device,self.client_address[0],self.rfile.read(length))
             elif self.path!="/v1/inventory":
@@ -108,9 +122,9 @@ class DeviceHandler(http.server.BaseHTTPRequestHandler):
         except sqlite3.Error:
             status,tag,body = 503,None,b""
         try:
-            if self.path=="/v1/inventory":
+            if self.path=="/v1/inventory" or self.device.startswith("ams-"):
                 with self.server.link.database(True) as db:
-                    db.execute("UPDATE scales SET last_status=?,last_seen=CURRENT_TIMESTAMP WHERE device=?",
+                    db.execute(f"UPDATE {device_table(self.device)} SET last_status=?,last_seen=CURRENT_TIMESTAMP WHERE device=?",
                                (status,self.device))
         except sqlite3.Error:
             pass
@@ -160,6 +174,8 @@ class Link:
         self.lock = threading.Lock()
         self.until = 0
         self.seen = {}
+        self.pair_owner = 1
+        self.pair_ams = False
         self.server = None
         self.problem = ""
 
@@ -186,12 +202,19 @@ class Link:
             self.server.server_close()
             self.server = None
 
-    def discover(self):
+    def discover(self,owner=1,ams=False):
         with self.lock:
             if not self.server:
                 raise HTTPException(503,self.problem or "Waagendienst nicht aktiviert.")
             if self.until > time.monotonic():
+                if self.pair_owner!=owner:
+                    raise HTTPException(409,"Kopplung bereits aktiv. Bitte später erneut versuchen.")
+                if self.pair_ams!=ams:
+                    self.seen.clear()
+                    self.pair_ams=ams
                 return True
+            self.pair_ams=ams
+            self.pair_owner=owner
             udp = socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
             try:
                 udp.bind(("",42100))
@@ -211,47 +234,62 @@ class Link:
                     data,(ip,_) = udp.recvfrom(128)
                 except socket.timeout:
                     continue
-                match = re.fullmatch(rb"SPULENWERK/1 ([0-9A-F]{64})",data)
+                match = re.fullmatch(rb"SPULENWERK/1 ([0-9A-F]{64})( AMS)?",data)
                 if match and private(ip):
                     with self.lock:
-                        if len(self.seen)<32:
-                            self.seen[match[1].decode()] = ip,time.monotonic()
+                        if deadline==self.until and bool(match[2])==self.pair_ams and len(self.seen)<32:
+                            self.seen[match[1].decode()] = ip,time.monotonic(),bool(match[2])
 
-    def status(self):
+    def status(self,owner=1,ams=False):
+        if ams:
+            with self.database() as db:
+                devices=[dict(r) for r in db.execute("SELECT device,label,last_seen,last_status FROM terminals WHERE owner=? ORDER BY label,device",(owner,))]
+            return self.pair_status(owner,ams,devices,None)
+        return self.scale_status(owner)
+
+    def scale_status(self,owner):
         with self.database() as db:
-            devices = [dict(r) for r in db.execute("SELECT device,label,imported,last_seen,last_status,priority FROM scales")]
+            devices = [dict(r) for r in db.execute("SELECT device,label,imported,last_seen,last_status,priority FROM scales WHERE owner=?",(owner,))]
             try:
                 raw, _ = snapshot(db, enforce=False)
                 state = json.loads(raw)
                 stats = dict(size=len(raw),count=len(state["rolls"]),limit=LIMIT)
             except ValueError:
                 stats = None
+        return self.pair_status(owner,False,devices,stats)
+
+    def pair_status(self,owner,ams,devices,stats):
         with self.lock:
             now=time.monotonic()
-            return dict(devices=devices, enabled=bool(self.server), problem=self.problem, stats=stats, seconds=max(0,int(self.until-now)),
-                candidates=[dict(fingerprint=h,ip=v[0]) for h,v in self.seen.items()
-                            if now<self.until and now-v[1]<10])
+            active=owner==self.pair_owner and ams==self.pair_ams
+            return dict(devices=devices, enabled=bool(self.server), problem=self.problem, stats=stats, seconds=max(0,int(self.until-now)) if active else 0,
+                candidates=[dict(fingerprint=h,ip=v[0],ams=v[2]) for h,v in self.seen.items()
+                            if active and now<self.until and now-v[1]<10])
 
-    def approve(self,data:Approval):
+    def approve(self,data:Approval,owner=1,ams=False):
         with self.lock:
-            ip,stamp = self.seen.get(data.fingerprint,("",0))
+            ip,stamp,found_ams = self.seen.get(data.fingerprint,("",0,False))
             now = time.monotonic()
-            if now>=self.until or not ip or now-stamp>10:
+            if self.pair_ams!=ams or found_ams!=ams or self.pair_owner!=owner or now>=self.until or not ip or now-stamp>10:
                 raise HTTPException(409,"Pairing abgelaufen. Beide Seiten neu starten.")
-            device = "waage-"+secrets.token_hex(6)
+            device = ("ams-" if ams else "waage-")+secrets.token_hex(6)
             key = secrets.token_bytes(32)
             with self.database(True) as db:
                 try:
-                    snapshot(db)
+                    if not ams: snapshot(db)
                 except (ValueError,OverflowError):
                     raise HTTPException(409,"Serverbestand prüfen. Ungültige Felder oder mehr als 12 KiB.")
-                db.execute("INSERT INTO scales(device,secret,priority) VALUES(?,?,?)",
-                           (device,self.cipher().encrypt(key),data.priority))
+                secret=self.cipher().encrypt(key)
+                if ams:
+                    db.execute("INSERT INTO terminals(device,secret,owner) VALUES(?,?,?)",(device,secret,owner))
+                else:
+                    db.execute("INSERT INTO scales(device,secret,priority,owner) VALUES(?,?,?,?)",
+                               (device,secret,data.priority,owner))
             try:
                 deliver(ip,data.fingerprint,data.pin,device,key)
             except (OSError,ValueError,http.client.HTTPException):
                 with self.database(True) as db:
-                    db.execute("DELETE FROM scales WHERE device=?",(device,))
+                    db.execute(f"DELETE FROM {device_table(device)} WHERE device=?",(device,))
                 raise HTTPException(409,"Kopplung fehlgeschlagen. PIN, LCD und Erreichbarkeit prüfen.")
             self.until = 0
             self.seen.clear()
@@ -259,6 +297,6 @@ class Link:
 
     def revoke(self,device:str):
         with self.database(True) as db:
-            db.execute("DELETE FROM scales WHERE device=?",(device,))
+            db.execute(f"DELETE FROM {device_table(device)} WHERE device=?",(device,))
         self.controls.forget(device)
         return True

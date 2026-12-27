@@ -16,24 +16,26 @@ function amsSlot(p,key,report,usage){
  const material=tray?.material||sp?.material||'–'
  const locked=p.printing||p.mapping.grams?.[key]
  const info=id?`#${id} ${sp&&!sp.archived?sp.shade:'prüfen'}`:'Zuordnen'
- const rows=usage?.rows?.filter(row=>row.slot===key)||[]
- const sum=k=>virtualMass(rows.reduce((total,row)=>total+row[k],0))
- const virtual=!!(rows.length&&!usage.finished&&['RUNNING','PAUSE','PAUSED'].includes(report.gcode_state))
- const used=virtual?rows.reduce((total,row)=>total+row.used,0):0
- const remaining=sp?.net==null?'unbekannt':gram(Math.max(0,sp.net-used))
- return `<div class="amsCell"><button type="button" class="amsSlot" data-key="${key}" data-printer="${p.id}" data-version="${p.map_version}" ${locked?'disabled':''}
- title="${esc(slotLabel(key)+' · '+slotDetails(tray)+' · '+info)}">
- <span class="amsTile ${color?'':'blank'}" style="background-color:${color||'var(--bg)'};color:${amsInk(color)}">
- <b>${esc(material)}</b>
- <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M4 13.8V18h4.2L20 6.2 15.8 2zM3 21h18v2H3z"/></svg></span>
- <b>${report.current===key?'● ':''}${label}</b>
+ const rows=(usage?.slotRows||usage?.rows)?.filter(row=>row.slot===key)||[]
+ const used=rows.reduce((total,row)=>total+row.used,0)
+ const virtual=!!(used>0&&!usage.finished&&['RUNNING','PAUSE','PAUSED'].includes(report.gcode_state))
+ const rest=sp?.net==null?null:Math.max(0,sp.net-(virtual?used:0))
+ const level=rest!=null&&sp.initial>0?Math.min(100,100*rest/sp.initial):null
+ const fill=level==null?'':`<strong>${Math.round(level)} %</strong>`
+ const plan=p.mapping.grams?.[key]
+ const title=slotLabel(key)+' · '+slotDetails(tray)+' · '+info+(plan?' · Plan '+plan+' g':'')
+ return `<div class="amsCell">
+ <div class="amsTile ${color?'':'blank'} ${level==null?'':'filled'}" style="background-color:${color||'var(--bg)'};color:${amsInk(color)};--level:${level??0}%">
+ <button type="button" class="amsSlot" data-key="${key}" data-printer="${p.id}" data-version="${p.map_version}" ${locked?'disabled':''} title="${esc(title)}">
+ <span class="amsLabel">${report.current===key&&report.current_fresh!==false?'● ':''}${label}
+ ${locked?'':'<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M4 13.8V18h4.2L20 6.2 15.8 2zM3 21h18v2H3z"/></svg>'}</span>
+ <b>${esc(material)}</b>${fill}
  ${sp?'':'<span>'+esc(info)+'</span>'}
  </button>
- ${sp?`<button type="button" class="stockLink" data-action="stock-roll:${sp.id}" title="Spule #${sp.id} im Bestand öffnen">
- <span><i style="background:${amsColor(sp.color)}"></i>${esc(info)}</span>
- <b>${remaining}</b><small>${virtual?'Virtuell':'Bestand'}</small></button>`:''}
- ${rows.length?`<small class="vSlot">Verbraucht<br>${sum('used')}${usage.finished?'':'<br>Layer<br>'+sum('current')}</small>`:''}
- ${p.mapping.grams?.[key]?'<small>Plan · '+p.mapping.grams[key]+' g</small>':''}</div>`
+ ${sp?`<button type="button" class="stockLink" data-action="detail:${sp.id}" title="Details zu Spule ${esc(info)} anzeigen" aria-haspopup="dialog">
+ <span>#${sp.id}</span><b>${gram(rest)}</b>${virtual&&rest!=null?'<small>Virtuell</small>':''}</button>`:''}
+ </div>
+ ${sp&&wholeGrams(used/1000)>0?`<small class="vSlot">Verbrauch<b>${gram(used)}</b></small>`:''}</div>`
 }
 function virtualMass(mg){
  return mg>0&&mg<1000?mg+' mg':gram(mg)
@@ -45,26 +47,152 @@ function toolMaterial(p,row){
  const material=row.material||tray?.material||spool?.material||'Unbekannt'
  return `${color?`<i style="background:${color}"></i>`:''}${esc(material)} · T${row.tool}`
 }
+const feedPrefs=new Map()
+function feedPref(id,key){
+ const name='ams.feed.'+id+'.'+key
+ try{return feedPrefs.get(name)??localStorage.getItem(name)}catch{return feedPrefs.get(name)}
+}
+function setFeedPref(id,key,value){
+ const name='ams.feed.'+id+'.'+key
+ feedPrefs.set(name,value)
+ try{localStorage.setItem(name,value)}catch{}
+}
+document.addEventListener('error',e=>{
+ if(e.target.matches?.('.amsRoll img'))e.target.remove()
+ if(e.target.matches?.('img[data-feed]')){
+  e.target.hidden=true
+  e.target.nextElementSibling.textContent='Keine Layergrafik'
+ }
+},true)
+function feedImages(p,live){
+ const v=live.consumption
+ if(!v?.picture||v.finished)return ''
+ const url='/api/printers/'+p.id+'/layer-image/'+encodeURIComponent(v.token)+'/'+v.current
+ const label='G-Code · Layer '+v.current
+ return '<div class="feedImages">'+btn('printer-picture:'+p.id,`<img data-feed="layer" alt="${label}" src="${url}"><span>${label}</span>`,'feedPicture')+'</div>'
+}
+function printTime(r,checked){
+ if(!['RUNNING','PAUSE','PAUSED'].includes(r.gcode_state)||!/^\d+$/.test(r.mc_remaining_time??''))return ''
+ const min=Number(r.mc_remaining_time)
+ if(min>=65535)return ''
+ const duration=(min>=60?Math.floor(min/60)+' h ':'')+(min%60)+' min'
+ const end=new Date((Date.parse(checked)||Date.now())+min*60000)
+ const day=end.toDateString()===new Date().toDateString()?'':end.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})+' '
+ const eta=r.gcode_state==='RUNNING'?day+end.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr':'Pausiert'
+ return `<div class="printTime"><span>Restlaufzeit<b>${duration}</b></span><span>Voraussichtlich fertig<b>${eta}</b></span></div>`
+}
+function fileEvidence(info,report){
+ if(!info)return ''
+ const details=[]
+ if(info.source)details.push(info.source)
+ if(info.layers)details.push(info.layers+' Layer'+(info.declared?' laut G-Code':''))
+ if(info.modified)details.push('Geändert '+new Date(info.modified*1000).toLocaleString('de-DE'))
+ if(info.delta!=null){
+  const seconds=Math.abs(info.delta)
+  const distance=seconds<60?seconds+' s':seconds<3600?Math.round(seconds/60)+' min':num(seconds/3600)+' h'
+  details.push(distance+(info.delta>0?' nach ':' vor ')+(report.start_estimated?'beobachtetem Start':'Druckstart'))
+ }
+ if(info.error)details.push(info.error)
+ return '<small style="display:block;text-transform:none">'+esc(details.join(' · '))+'</small>'
+}
 function printUsage(p,live){
  if(!live?.online)return ''
  const r=live.report||{},v=live.consumption
  const status={RUNNING:'Druck läuft',PAUSE:'Pausiert',PAUSED:'Pausiert',PREPARE:'Vorbereitung',FINISH:'Fertig',FAILED:'Fehler',IDLE:'Bereit'}[r.gcode_state]
  if(!status)return ''
- if(!v&&['FINISH','IDLE','FAILED'].includes(r.gcode_state))return `<p>${status}</p>`
+ const receipt=r.gcode_state==='FINISH'&&live.receipt
+ const booking=!receipt?'':receipt.issue?
+  `<p class="warn">Keine Abbuchung · ${esc(receipt.issue)} Siehe Historie.</p>`:
+  `<div class="bookingReceipt"><strong>✓ ${virtualMass(receipt.amount)} automatisch abgebucht</strong>
+  <div>${esc(receipt.source)} · ${receipt.rolls.map(line=>'Spule #'+line.roll+' · '+virtualMass(line.amount)).join(' / ')}</div></div>`
+ if(!v&&['FINISH','IDLE','FAILED'].includes(r.gcode_state))return `<p>${status}</p>${booking}`
  const layer=v?.finished?v.count:r.layer_num,count=r.total_layer_num||v?.count
  return `<section class="virtual"><div class="liveSummary"><div><div class="row"><strong>● ${status}</strong><b>${layer!=null?'Layer '+layer+(count?' / '+count:''):''}</b></div>
- <div>${esc(r.subtask_name||v?.file||r.gcode_file)} ${r.mc_percent!=null?' · '+esc(r.mc_percent)+' %':''}</div></div>${previewImage(p,live)}</div>
+ <div>${esc(r.subtask_name||v?.file||r.gcode_file)} ${r.mc_percent!=null?' · '+esc(r.mc_percent)+' %':''}</div>
+ ${r.subtask_id&&r.subtask_id!=='0'?'<small>Auftrag '+esc(r.subtask_id)+'</small>':''}
+ ${v?.file?'<div style="overflow-wrap:anywhere">Datei · '+esc(v.identity?.path||v.file)+'</div>'+fileEvidence(v.identity,r):''}</div>${previewImage(p,live)}</div>
+ ${printTime(r,r.remaining_checked||live.checked)}
+ ${(v?.refills||[]).map(x=>`<p>Spulenwechsel · ${slotLabel(x.old)} → ${slotLabel(x.new)}${x.layer?' · Layer '+x.layer:''}</p>`).join('')}
+ ${booking}
  ${v?.rows?`<progress value="${v.done}" max="${v.count}"></progress>
  <div class="vStats"><span>Bisher<b>${virtualMass(v.used)}</b></span><span>Dieser Layer<b>${v.current&&!v.finished?virtualMass(v.layerMg):'–'}</b></span><span>Gesamtplan<b>${virtualMass(v.total)}</b></span></div>
- <small>Virtuell bis Layer ${v.done} · Ø ${virtualMass(Math.round(v.total/v.count))} je Layer</small>
+ <small>${v.finished?'G-Code':'Virtuell'} bis Layer ${v.done} · Ø ${virtualMass(Math.round(v.total/v.count))} je Layer</small>
  ${v.current&&!v.finished?`<div>Nach Layer ${v.current} geplant · ${virtualMass(v.used+v.layerMg)}</div>`:''}
  ${v.rows.map(row=>{
   const id=p.mapping.slots?.[row.slot]
   return `<div class="vTool"><b>${toolMaterial(p,row)}</b>
-  <span>${row.slot?slotLabel(row.slot)+(id?' · #'+id:''):'Fach offen'}</span>
+  <span>${row.slot?slotLabel(row.slot)+(id?' · #'+id:'')+' · '+esc(row.via):row.via==='Widerspruch'?'AMS widersprüchlich · Fach prüfen':'Fach offen'}</span>
   <div>${virtualMass(row.used)} von ${virtualMass(row.total)}${v.current&&!v.finished?' · Layer '+virtualMass(row.current):''}</div></div>`
  }).join('')}
- ${btn('printer-layers:'+p.id,'Layer und Fächer','accent')}`:`<p>${esc(v?.message||'Warte auf Druckdaten …')}</p>`}</section>`
+ ${btn('printer-layers:'+p.id,'Layer und Fächer','accent')}`:`<p>${esc(v?.message||'Warte auf Druckdaten …')}</p>
+ ${v?.can_upload&&v.file_count?btn('printer-browse:'+p.id,'Datei vom Drucker wählen ('+v.file_count+')','accent'):''}
+ ${v?.can_upload?btn('printer-file:'+p.id,'Lokale Druckdatei auswählen'):''}`}
+ ${v?.rows&&v.message?'<p>'+esc(v.message)+'</p>':''}
+ ${v?.can_retry?btn('printer-retry:'+p.id,'G-Code erneut abrufen'):''}</section>`
+}
+async function browsePrintFiles(p){
+ const live=liveReports[p.id],v=live?.consumption
+ if(!v?.can_upload||!v.token)return notice('Druckdaten geändert. Bitte erneut öffnen.')
+ const endpoint='printers/'+p.id+'/files/'+v.token
+ const paths=await api(endpoint)
+ const details=v.candidates||[]
+ const rank=path=>details.findIndex(item=>item.path===path)
+ paths.sort((a,b)=>(rank(a)<0?Infinity:rank(a))-(rank(b)<0?Infinity:rank(b)))
+ if(!paths.length)return notice('Keine Druckdateien aufgelistet. G-Code erneut abrufen.')
+ const report=live.report
+ show('Datei vom Drucker wählen',`<b>${esc(p.name)} · ${esc(report.subtask_name||report.gcode_file||'Druckauftrag')}</b>
+ <p>Wähle die tatsächlich gedruckte Datei für die Verbrauchsberechnung und Abbuchung.${report.total_layer_num?' Erwartet werden '+esc(report.total_layer_num)+' Layer.':''}</p>
+ <input id="remoteSearch" type="search" placeholder="Dateinamen suchen" aria-label="Dateinamen suchen">
+ <div id="remoteJobs" style="max-height:38vh;overflow:auto"></div>
+ <p id="remoteName" style="overflow-wrap:anywhere">Noch keine Datei gewählt</p>
+ <button type="button" class="primary" id="useRemote" disabled>Für diesen Druck laden</button>`)
+ const list=$('#remoteJobs'),use=$('#useRemote'),search=$('#remoteSearch')
+ let chosen=''
+ const draw=()=>{
+  const words=search.value.toLowerCase().split(/\s+/)
+  list.innerHTML=paths.map((path,i)=>words.every(w=>path.toLowerCase().includes(w))?
+   `<button type="button" data-index="${i}" style="display:block;width:100%;margin:5px 0;text-align:left;overflow-wrap:anywhere;white-space:normal" class="${chosen===path?'accent':''}">${esc(path)}${fileEvidence(details[rank(path)],report)}</button>`:'').join('')||'<p>Keine Treffer</p>'
+ }
+ search.oninput=draw
+ list.onclick=e=>{
+  const item=e.target.closest('[data-index]')
+  if(!item||list.inert)return
+  chosen=paths[item.dataset.index]
+  $('#remoteName').textContent=chosen
+  use.disabled=false
+  draw()
+ }
+ use.onclick=async()=>{
+  use.disabled=list.inert=true
+  try{
+   await api(endpoint,{path:chosen})
+   if(use.isConnected)modal.close()
+   await refreshPrinters()
+  }finally{use.disabled=list.inert=false}
+ }
+ draw()
+}
+function choosePrintFile(p){
+ const live=liveReports[p.id],token=live?.consumption?.token
+ if(!token||!live.consumption.can_upload)return notice('Druckdaten geändert. Bitte erneut öffnen.')
+ show('Druckdatei zuordnen',`<b>${esc(p.name)} · ${esc(live.report.subtask_name||live.report.gcode_file||'Laufender Druck')}</b>
+ <p>Wähle die tatsächlich gedruckte G-Code-Datei oder die geslicte 3MF-Datei aus. Spulenwerk verwendet sie für die Verbrauchsberechnung und Abbuchung dieses Auftrags. Der Drucker erhält keine Datei.</p>
+ <input id="jobFile" type="file" accept=".gcode,.3mf" aria-label="Druckdatei" style="width:100%">
+ <button type="button" class="accent" id="useJobFile">Für diesen Druck verwenden</button>`)
+ const use=$('#useJobFile')
+ use.onclick=async()=>{
+  const file=$('#jobFile').files[0]
+  if(!file||!file.size||file.size>256*1024**2)return notice('Datei auswählen (maximal 256 MiB).')
+  use.disabled=true
+  use.textContent='Datei wird ausgewertet …'
+  try{
+   const res=await fetch('/api/printers/'+p.id+'/job-file/'+token+'?name='+encodeURIComponent(file.name),
+    {method:'POST',headers:{'X-Filament':'1'},body:file})
+   if(!res.ok)throw Error((await res.json().catch(()=>null))?.detail||'Upload fehlgeschlagen.')
+   if(use.isConnected&&modal.open)modal.close()
+   await refreshPrinters()
+  }finally{use.disabled=false;use.textContent='Für diesen Druck verwenden'}
+ }
 }
 function layerDialog(p){
  const live=liveReports[p.id],v=live?.consumption
@@ -74,10 +202,13 @@ function layerDialog(p){
  <label>Layer ansehen<input id="inspectLayer" type="number" min="1" max="${v.count}" value="${v.finished?v.count:v.current||1}"></label>
  <div id="layerResult"></div>
  <h3>Fächer für diesen Druck</h3><p>Die Auswahl bestimmt, welcher Spule der berechnete Verbrauch bei Druckende oder Abbruch zugeordnet wird. Ein passender Slicer-Plan hat bei erfolgreichem Abschluss Vorrang.</p>
+ ${live.report.current&&live.report.current_fresh!==false?'<p>Aktives Fach laut Drucker · <strong>'+slotLabel(live.report.current)+'</strong></p>':''}
  ${v.rows.map(row=>`<label class="vTool">${toolMaterial(p,row)} · ${esc(row.source)}
  <select data-tool="${row.tool}"><option value="">Automatisch${row.via==='Manuell'?'':' · '+esc(row.via)}</option>
  ${slots.map(k=>`<option value="${k}" ${row.slot===k&&row.via==='Manuell'?'selected':''}>${slotLabel(k)} · ${esc(live.report.slots?.[k]?.material||'')}${p.mapping.slots?.[k]?' #'+p.mapping.slots[k]:''}</option>`).join('')}</select>
- <small>${row.slot?slotLabel(row.slot)+' · '+esc(row.via):'Keine eindeutige Zuordnung'}</small></label>`).join('')}
+ <small>${row.slot?slotLabel(row.slot)+' · '+esc(row.via):'Keine eindeutige Zuordnung'}
+ ${row.reportedSlot?'<br>Druckerzuordnung · '+slotLabel(row.reportedSlot):''}
+ ${row.observedSlot?'<br>Beim Druck aktiv · '+slotLabel(row.observedSlot):''}</small></label>`).join('')}
  <button id="saveTools" class="primary">Zuordnung übernehmen</button>`)
  const input=$('#inspectLayer'),result=$('#layerResult')
  input.onchange=async()=>{
@@ -101,6 +232,19 @@ function layerDialog(p){
   notice('Filamente für diesen Druck zugeordnet')
  }
 }
+function compactPrint(p,live){
+ const r=live.report||{},v=live.consumption
+ if(!['RUNNING','PREPARE','PAUSE','PAUSED'].includes(r.gcode_state))return ''
+ const preview=previewImage(p,live),layer=feedImages(p,live)
+ return `<section class="compactPrint">
+ <div class="compactThumbs">${preview||'<small>Keine Druckvorschau</small>'}${layer||'<small>Keine Layergrafik</small>'}</div>
+ <div class="compactValues">
+ <span>Layer<b>${esc(r.layer_num??v?.current??'–')} / ${esc(r.total_layer_num||v?.count||'–')}</b></span>
+ <span>Verbraucht<b>${v?.used!=null?virtualMass(v.used):'–'}</b></span>
+ <span>Geplant<b>${v?.total!=null?virtualMass(v.total):'–'}</b></span></div>
+ ${printTime(r,r.remaining_checked||live.checked)}
+ ${!v?.rows&&v?.message?'<small>'+esc(v.message)+'</small>':''}</section>`
+}
 function amsPrinter(p,failed){
  const live=p.monitor?liveReports[p.id]:null
  const report=(p.monitor?live?.report:p.report)||{}
@@ -112,8 +256,10 @@ function amsPrinter(p,failed){
   groups.get(group).push(amsSlot(p,key,report,!failed&&live?.online?live.consumption:null))
  }
  const status=p.monitor?(failed?'Abruf fehlgeschlagen':live?.online?'Live':'Offline'):(p.error?'Abruf fehlgeschlagen':p.checked?'Letzter Abruf':'Manuell')
+ const expanded=feedPref(p.id,'closed')!=='1'
  return `<article><div class="row"><small>${esc(p.model)} · ${esc(p.feed)}</small><small>${status}</small></div>
- <h2>${esc(p.name)}</h2>${failed?'':printUsage(p,live)}
+ <div class="row"><h2>${esc(p.name)}</h2>${p.monitor?`<button type="button" data-action="printer-fold:${p.id}" aria-expanded="${expanded}">Live-Ansicht ${expanded?'▴':'▾'}</button>`:''}</div>
+ ${!failed&&live?.online?(expanded?liveFeed(p,report)+printUsage(p,live)+feedImages(p,live):compactPrint(p,live)):''}
  ${p.printing?'<p>Spulenzuordnung während des Drucks gesperrt</p>':''}
  ${[...groups].map(([label,slots])=>`<section class="amsUnit"><h3>${label}</h3><div>${slots.join('')}</div></section>`).join('')}
  ${p.printing?'':btn('printer-map:'+p.id,'Spulen zuordnen')}${p.monitor?'':btn('printer-status:'+p.id,'Status abrufen')}</article>`
@@ -192,8 +338,7 @@ function amsInventory(){
  const list=$('#amsList')
  if(!list||amsDrag)return
  const query=$('#amsSearch').value.toLowerCase().trim()
- const used=new Map()
- for(const p of printers)for(const [key,id] of Object.entries(p.mapping.slots||{}))used.set(id,p.name+' · '+slotLabel(key))
+ const used=rollAssignments()
  const active=rolls.filter(r=>!r.archived)
  const materials=selectedMaterials($('#amsMaterials'),active)
  const filters=[...document.querySelectorAll('#amsFilters select')]
@@ -213,7 +358,7 @@ function amsInventory(){
  $('#amsReset').disabled=!query&&!materials.size&&!filters.some(f=>f.value)
  if(!items.some(r=>r.id===amsSelected))amsSelected=null
  const html=items.map(r=>`<button class="amsRoll" draggable="true" data-roll="${r.id}" aria-pressed="${amsSelected===r.id}">
- <i style="--filament:${amsColor(r.color)||'var(--muted)'}"></i><span>${esc(r.material+' '+r.shade)}
+ <i style="--filament:${amsColor(r.color)||'var(--muted)'}">${r.photos?.length?`<img loading="lazy" draggable="false" alt="" src="${esc(photoUrl(r,r.photos[0],true))}">`:''}</i><span>${esc(r.material+' '+r.shade)}
  <small>#${r.id} · ${esc(r.maker)} · ${gram(r.net)}</small>${used.has(r.id)?`<small>${esc(used.get(r.id))}</small>`:''}</span></button>`).join('')||'<p>Keine passende aktive Spule.</p>'
  if(list.lastHtml!==html){
   list.innerHTML=html
@@ -342,15 +487,16 @@ function renderAMS(view,update){
  if(!update){
   amsSelected=amsDrag=null
   view.innerHTML=`<p>Ziehe eine Spule auf ein Fach oder tippe erst die Spule und dann das Fach an. Über den Stift kannst du die Zuordnung ändern oder lösen.</p>
-  <div class="amsLayout"><article class="amsShelf"><div class="row"><h2>Aktive Spulen</h2><small id="amsCount"></small></div>
+  <div class="amsLayout"><div class="amsPrinterPane"><label class="printerSelect">Drucker<select id="amsPrinterSelect"></select></label><div id="amsBoard"></div>
+  <p>Die Fläche zeigt die vom Drucker gemeldete Farbe, ersatzweise die Spulenfarbe. Der Punkt zeigt die Farbe im Bestand. Änderungen gelten nur in Spulenwerk.</p></div>
+  <article class="amsShelf"><div class="row"><h2>Aktive Spulen</h2><small id="amsCount"></small></div>
   <div id="amsFilters"><input id="amsSearch" type="search" aria-label="Spulen suchen" placeholder="Nummer, NFC, Lagerort …">
   ${materialMenu('amsMaterials')}
   <select data-key="shade" aria-label="Alle Farben"></select>
   <select data-key="maker" aria-label="Alle Hersteller"></select>
   <button id="amsReset">Zurücksetzen</button></div>
-  <div id="amsList"></div></article><div><label class="printerSelect">Drucker<select id="amsPrinterSelect"></select></label><div id="amsBoard"></div>
-  <p>Die Fläche zeigt die vom Drucker gemeldete Farbe, ersatzweise die Spulenfarbe. Der Punkt zeigt die Farbe im Bestand. Änderungen gelten nur in Spulenwerk.</p></div></div>`
-  amsSplitter($('.amsLayout'),'ams.shelfWidth',34,22,60)
+  <div id="amsList"></div></article></div>`
+  amsSplitter($('.amsLayout'),'ams.printerWidth',62,40,78)
   $('#amsFilters').oninput=amsInventory
   $('#amsReset').onclick=()=>{
    for(const field of document.querySelectorAll('#amsSearch,#amsFilters select'))field.value=''
@@ -382,15 +528,15 @@ function renderAMS(view,update){
    e.dataTransfer.setData('text/plain',String(amsDrag))
   }
   board.ondragover=e=>{
-   const slot=e.target.closest('.amsSlot:not(:disabled)')
+   const slot=e.target.closest('.amsTile')?.querySelector('.amsSlot:not(:disabled)')
    if(!amsDrag||!slot)return
    e.preventDefault()
    slot.classList.add('over')
   }
-  board.ondragleave=e=>e.target.closest('.amsSlot')?.classList.remove('over')
+  board.ondragleave=e=>e.target.closest('.amsTile')?.querySelector('.amsSlot')?.classList.remove('over')
   board.ondrop=e=>{
    e.preventDefault()
-   if(amsDrag)amsTarget(e.target.closest('.amsSlot'),amsDrag)
+   if(amsDrag)amsTarget(e.target.closest('.amsTile')?.querySelector('.amsSlot'),amsDrag)
   }
   list.ondragend=()=>{
    amsDrag=null

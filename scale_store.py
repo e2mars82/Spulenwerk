@@ -12,8 +12,13 @@ CREATE TABLE scale_previous(nfc TEXT PRIMARY KEY, previous INTEGER);
 """
 LIMIT = 12288
 VIEW = """SELECT r.*,p.maker,p.material,p.shade,p.color,p.diameter
-          FROM rolls r JOIN products p ON p.id=r.product WHERE nfc IS NOT NULL"""
+          FROM rolls r JOIN products p ON p.id=r.product WHERE r.owner=current_owner() AND nfc IS NOT NULL"""
 DEFAULT = dict(spools=[dict(name="Standard", weight=0)], makers=[], materials=[])
+
+
+def set_owner(db,uid):
+    # A connection belongs to exactly one transaction / device handler.
+    db.create_function("current_owner",0,lambda:uid)
 
 
 def next_roll_id(db):
@@ -62,10 +67,10 @@ def validate(data):
 
 
 def choices(db):
-    row = db.execute("SELECT data FROM scale_catalog WHERE id=1").fetchone()
+    row = db.execute("SELECT data FROM scale_catalog WHERE id=current_owner()").fetchone()
     extra = json.loads(row[0]) if row else {}
     names = {"makers":{}, "materials":{}}
-    for maker,material in db.execute("SELECT maker,material FROM products ORDER BY id DESC"):
+    for maker,material in db.execute("SELECT maker,material FROM products WHERE owner=current_owner() ORDER BY id DESC"):
         for key,value in (("makers",maker),("materials",material)):
             if value and value.strip():
                 names[key].setdefault(value.strip().casefold(),value.strip())
@@ -73,18 +78,18 @@ def choices(db):
         for value in extra.get(key,[]):
             names[key].setdefault(value.strip().casefold(),value.strip())
     types = db.execute("""SELECT s.id,s.name,s.tare,s.version,count(r.id) AS used
-                          FROM spool_types s LEFT JOIN rolls r ON r.spool=s.name
+                          FROM spool_types s LEFT JOIN rolls r ON r.spool=s.name AND r.owner=s.owner WHERE s.owner=current_owner()
                           GROUP BY s.id ORDER BY s.normalized""")
     return dict(spools=[dict(s) for s in types],
                 **{k:sorted(v.values(),key=str.casefold) for k,v in names.items()})
 
 
 def snapshot(db, enforce=True):
-    catalog = db.execute("SELECT data FROM scale_catalog").fetchone()
+    catalog = db.execute("SELECT data FROM scale_catalog WHERE id=current_owner()").fetchone()
     out = dict(schema=1, rolls=[], **(json.loads(catalog[0]) if catalog else {k:[] for k in DEFAULT}))
     out["spools"] = [dict(name=name,weight=tare/1000) for name,tare in
-                     db.execute("SELECT name,tare FROM spool_types ORDER BY id")]
-    prev = dict(db.execute("SELECT nfc,previous FROM scale_previous"))
+                     db.execute("SELECT name,tare FROM spool_types WHERE owner=current_owner() ORDER BY id")]
+    prev = dict(db.execute("SELECT nfc,previous FROM scale_previous WHERE owner=current_owner()"))
     for row in db.execute(VIEW + " AND archived=0 AND net IS NOT NULL ORDER BY r.id"):
         out["rolls"].append(dict(id=row["nfc"], maker=row["maker"], material=row["material"],
             color=row["color"], weight=row["net"]/1000, previous=prev.get(row["nfc"],row["net"])/1000,
@@ -111,10 +116,10 @@ def apply(db, device, data, current, first, priority="server"):
             if name.strip():
                 db.execute("INSERT OR IGNORE INTO spool_types(name,normalized,tare) VALUES(?,?,?)",
                            (name.strip(),name.strip().casefold(),mg(weight)))
-    types = dict(db.execute("SELECT normalized,name FROM spool_types"))
+    types = dict(db.execute("SELECT normalized,name FROM spool_types WHERE owner=current_owner()"))
     catalog = {k:list({v.strip().casefold():v for v in data[k]+current[k]}.values())
                for k in ("makers","materials")}
-    db.execute("""INSERT INTO scale_catalog VALUES(1,?) ON CONFLICT DO UPDATE SET data=excluded.data
+    db.execute("""INSERT INTO scale_catalog VALUES(current_owner(),?) ON CONFLICT DO UPDATE SET data=excluded.data
                   WHERE scale_catalog.data!=excluded.data""", (json.dumps(catalog),))
     original = {r["id"]:r for r in current["rolls"]}
     known = {r["nfc"]:r for r in db.execute(VIEW)}
@@ -129,8 +134,8 @@ def apply(db, device, data, current, first, priority="server"):
             continue
         product = (item["maker"], item["material"], row["shade"] if row else "",
                    item["color"], row["diameter"] if row else 1.75)
-        db.execute("INSERT OR IGNORE INTO products VALUES(NULL,?,?,?,?,?)", product)
-        pid = db.execute("SELECT id FROM products WHERE (maker,material,shade,color,diameter)=(?,?,?,?,?)",product).fetchone()[0]
+        db.execute("INSERT OR IGNORE INTO products(maker,material,shade,color,diameter) VALUES(?,?,?,?,?)", product)
+        pid = db.execute("SELECT id FROM products WHERE owner=current_owner() AND (maker,material,shade,color,diameter)=(?,?,?,?,?)",product).fetchone()[0]
         net = mg(item["weight"])
         tare = mg(item["spoolWeight"])
         if row and row["tare"] is None and not tare:
@@ -141,19 +146,19 @@ def apply(db, device, data, current, first, priority="server"):
         fields = (pid,net,tare,name,uid)
         if row:
             rid = row["id"]
-            db.execute("UPDATE rolls SET product=?,net=?,tare=?,spool=?,version=version+1 WHERE nfc=?",fields)
+            db.execute("UPDATE rolls SET product=?,net=?,tare=?,spool=?,version=version+1 WHERE owner=current_owner() AND nfc=?",fields)
         else:
             rid = next_roll_id(db)
             db.execute("""INSERT INTO rolls(product,net,tare,spool,nfc,id,warn,notes,location)
                 VALUES(?,?,?,?,?,?,100000,'','')""",fields+(rid,))
-        db.execute("INSERT OR REPLACE INTO scale_previous VALUES(?,?)",(uid,mg(item["previous"])))
+        db.execute("INSERT OR REPLACE INTO scale_previous VALUES(?,?,current_owner())",(uid,mg(item["previous"])))
         event = secrets.token_hex(16)
-        db.execute("INSERT INTO events(id,kind,title,result) VALUES(?,'Waage',?,'Fertig')",(event,device+" · "+uid))
+        db.execute("INSERT INTO events(id,kind,title,result,owner) VALUES(?,'Waage',?,'Fertig',(SELECT owner FROM scales WHERE device=?))",(event,device+" · "+uid,device))
         delta = net-row["net"] if row and row["net"] is not None else None
         db.execute("INSERT INTO entries VALUES(?,?,?,?,NULL)",(event,rid,delta,net))
     if not first:
         for uid in original.keys()-incoming.keys():
-            db.execute("UPDATE rolls SET archived=1,version=version+1 WHERE nfc=?",(uid,))
+            db.execute("UPDATE rolls SET archived=1,version=version+1 WHERE owner=current_owner() AND nfc=?",(uid,))
 
 
 def fingerprint(value):
@@ -166,7 +171,7 @@ def row_fingerprint(item):
 
 
 def sync_base(db,tag,data):
-    identities = dict(db.execute("SELECT nfc,id FROM rolls WHERE nfc IS NOT NULL"))
+    identities = dict(db.execute("SELECT nfc,id FROM rolls WHERE owner=current_owner() AND nfc IS NOT NULL"))
     return dict(tag=tag,makers=data["makers"],materials=data["materials"],
                 spools=[(s["name"],mg(s["weight"])) for s in data["spools"]],
                 rows={fingerprint(r["id"]):[identities[r["id"]],row_fingerprint(r)] for r in data["rolls"]})
@@ -194,7 +199,7 @@ def merge_weighing(db,base,tag,incoming,current):
             continue
         live=server.get(uid)
         if not live or row_fingerprint(live)!=digest or not db.execute(
-                "SELECT 1 FROM rolls WHERE id=? AND nfc=?",(rid,uid)).fetchone():
+                "SELECT 1 FROM rolls WHERE owner=current_owner() AND id=? AND nfc=?",(rid,uid)).fetchone():
             return False
         updated=dict(live,weight=r["weight"],previous=r["previous"])
         if row_fingerprint(updated)!=row_fingerprint(r):
@@ -211,6 +216,7 @@ def exchange(database, device, method, headers, body):
             return 403,None,b""
         if method=="GET" and not row["imported"]:
             return 204,None,b""
+        set_owner(db,row["owner"])
         current,tag = snapshot(db)
         if method=="GET":
             if headers.get("If-None-Match")==tag:
