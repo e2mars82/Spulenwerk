@@ -1,5 +1,41 @@
 # Versionsverlauf von Spulenwerk
 
+## 1.26.1
+
+- Papierkorb steht im Hauptmenü zwischen App herunterladen und Abmelden, mit Trennlinien oben und unten.
+- Stummgeschaltete HMS-Regeln werden serverseitig vollständig von der Android-Benachrichtigungsschnittstelle ausgeschlossen, auch bei älteren Clients, die ausdrücklich stumme Meldungen anfragen. Dadurch können sie nicht als neue System- oder gespiegelte Uhrbenachrichtigung erscheinen.
+- Die Glocke enthält getrennte Ansichten „Wichtige Meldungen“ und „Stumme HMS“. Stumme Einträge bleiben im Verlauf und zählen nicht zur Anzahl der ungelesenen wichtigen Meldungen. Lesen und Blättern sind getrennt möglich; „Alle löschen“ umfasst beide Verläufe.
+- Normale HMS, offene Prüffälle, Druckerfehler, Druckabschlüsse und andere bestehende wichtige Meldungen bleiben erhalten. Die vorhandene Android-App 1.4.0 kann weiterverwendet werden.
+- Linux-Dateirechte und Docker-Korrektur aus 1.25.1 sowie Dashboard und neuen Eingabefunktionen bleiben erhalten.
+
+## 1.26.0
+
+- Neuer Hauptreiter Dashboard mit allen eingerichteten Druckern: Live-Status, Druckvorschau, Auftrag, Fortschritt, Layerstand, Restlaufzeit und erwartetes Druckende.
+- Materialverbrauch bisher und geplant aus der vorhandenen Layeranalyse; laufende und erwartete Materialkosten auf Grundlage des Kaufpreises und der Originalfüllung zugeordneter Spulen. Mehrmaterialdrucke und erkannte Spulenwechsel werden aufgeschlüsselt. Fehlende Zuordnungen oder Preise werden gekennzeichnet. Keine Stromkostenschätzung.
+- Standard-Originalfüllung von 1.000 g bei neu angelegten Rollen, weiterhin frei änderbar.
+- Autovervollständigung für zuvor verwendete Farbnamen ab zwei Zeichen, ohne die freie Eingabe einzuschränken.
+- Docker-Leserechte und Linux-kompatible ZIP-Dateirechte aus 1.25.1 bleiben erhalten. Android-App 1.4.0 unverändert.
+
+## 1.25.1
+
+- Docker-Start korrigiert: Programmdateien sind für den nicht privilegierten Container-Benutzer lesbar.
+- ZIP-Archiv enthält explizite Unix-Dateirechte (0644 für Dateien, 0755 für Verzeichnisse und Installationsskript).
+
+## 1.25.0
+
+- Neuer NFC-Statusfilter im Bestand: Alle NFC-Status, Mit NFC und Ohne NFC; kombinierbar mit Status, Hersteller, Material und Restgewicht.
+- Spulen ohne NFC-Kennung erhalten über Foto oder Spulengrafik ein orangefarbenes 45°-Band „Ohne NFC“. Nach erfolgreicher Zuordnung verschwindet es.
+- Direkte NFC-Zuordnung beim Anlegen und Bearbeiten: Auf NFC-fähigen Geräten erscheint statt eines leeren Eingabefelds „NFC-Tag zuweisen“. Nach dem Scan wird die Kennung angezeigt; erst Speichern verknüpft den Tag mit der Spule. Bereits vergebene Kennungen werden abgelehnt. Manuelle Eingabe bleibt möglich.
+- Helles Design zusätzlich zum dunklen Design, pro Browser beziehungsweise App-WebView gespeichert. Einstellungen → Darstellung & Konto → Design.
+- Kompaktes Hamburger-Menü mit Einstellungen, App herunterladen und Abmelden; vier ausklappbare Einstellungsgruppen.
+- Android-App bleibt bei Version 1.4.0: Die neue Oberfläche und NFC-Zuordnung kommen vom Server, der vorhandene native NFC-Leser wird weiterverwendet.
+
+## 1.24.0
+
+- Administration mit serverweiten HMS-Regeln, Kommentaren und normaler oder stummer Anzeige pro Fehlercode.
+- Android 1.4.0 mit eigenem leisem Benachrichtigungskanal für HMS und ausklappbarer Beschreibung.
+- „Alle löschen“ leert nach Bestätigung den gesamten persönlichen Benachrichtigungsverlauf einschließlich älterer Seiten. Offene Prüffälle bleiben erhalten.
+
 ## 1.23.10
 
 - Beim Start eines neuen Drucks und bei „Erneut drucken“ fordert die Live-Überwachung den Gesamtstatus erneut an, auch bei gleicher Auftragskennung. Beim P1P gilt ein Mindestabstand von fünf Minuten.

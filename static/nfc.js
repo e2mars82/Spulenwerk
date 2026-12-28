@@ -38,6 +38,7 @@ function openTag(id){
  }else{
   editor()
   $('#editor').elements.nfc.value=id
+  $('#editor').revealNfcInput?.()
   $('#editor').insertAdjacentHTML('afterbegin','<p>Neue NFC-Kennung erkannt. Ergänze die Rollendaten und speichere die Rolle.</p>')
  }
 }
@@ -63,18 +64,93 @@ function bindAmsTag(assign){
   }
  }
 }
+// Spulenwerk Android already forwards a read tag as #nfc=<identifier>.
+// Explicitly arm the existing editor so that this scan fills that spool instead
+// of opening (or creating) a different spool. No database write until Save.
+const nativeNfc=()=>navigator.userAgent.includes('SpulenwerkNFC/')
+function editorNfcField(r){
+ const canAssign=nativeNfc()||canScan(), showInput=hasNfc(r)||!canAssign
+ return '<div class="nfcEditor"><label for="editorNfcUid">NFC-Kennung</label>'+
+  '<input id="editorNfcUid" name="nfc" type="text" maxlength="180" placeholder="Tag-ID oder UID-..." value="'+esc(r?.nfc)+'" '+(showInput?'':'hidden')+'>'+
+  (canAssign?'<div class="nfcEditorActions" '+(showInput?'hidden':'')+'><button type="button" class="accent" id="editorNfcScan">NFC-Tag zuweisen</button><button type="button" class="quiet" id="editorNfcManual">Manuell eingeben</button></div><p id="editorNfcStatus" role="status" hidden></p>':'')+'</div>'
+}
+function bindEditorNfc(form,r){
+ const button=form.querySelector('#editorNfcScan'),input=form.elements.nfc
+ if(!button)return
+ const manual=form.querySelector('#editorNfcManual'),actions=form.querySelector('.nfcEditorActions'),status=form.querySelector('#editorNfcStatus')
+ let controller=null
+ function message(text,error=false){
+  status.hidden=!text
+  status.textContent=text
+  status.classList.toggle('warn',error)
+ }
+ function stop(){
+  form.nfcScanActive=false
+  controller?.abort()
+  controller=null
+  button.textContent='NFC-Tag zuweisen'
+ }
+ function reveal(){
+  stop()
+  actions.hidden=true
+  input.hidden=false
+ }
+ form.cancelNfcScan=stop
+ modal.addEventListener('close',stop,{once:true})
+ // Also handle prefilled fields created by the regular scan-to-new-roll flow.
+ form.revealNfcInput=reveal
+ if(input.value.trim())reveal()
+ manual.onclick=()=>{reveal();message('');input.focus()}
+ form.onscan=id=>{
+  if(!form.nfcScanActive||!form.isConnected||!modal.open)return
+  if(!validTag(id)){message('Ungültige NFC-Kennung. Bitte erneut scannen.',true);return}
+  const other=rolls.find(item=>item.nfc===id&&item.id!==r?.id)
+  if(other){message('Dieser NFC-Tag gehört bereits zu Spule #'+other.id+'. Bitte einen freien Tag scannen.',true);return}
+  input.value=id
+  reveal()
+  message('NFC-Tag erkannt. Zum Zuordnen speichern.')
+ }
+ button.onclick=async()=>{
+  if(form.nfcScanActive){stop();message('Scan abgebrochen.');return}
+  form.nfcScanActive=true
+  button.textContent='Scan abbrechen'
+  message('Halte den NFC-Tag an die Rückseite des Handys.')
+  if(nativeNfc())return
+  const scan=new AbortController()
+  controller=scan
+  try{
+   const reader=new NDEFReader()
+   reader.onreading=e=>{
+    if(scan.signal.aborted||!form.nfcScanActive||!form.isConnected||!modal.open)return
+    try{form.onscan(eventTag(e))}catch(err){message(err.message,true)}
+   }
+   reader.onreadingerror=()=>{if(!scan.signal.aborted)message('Tag nicht lesbar. Bitte erneut scannen.',true)}
+   await reader.scan({signal:scan.signal})
+  }catch(err){
+   if(!scan.signal.aborted){stop();message('NFC-Zugriff fehlgeschlagen. '+err.message,true)}
+  }
+ }
+}
+function activeEditorNfc(){
+ const form=modal.open&&$('#editor')
+ return form?.nfcScanActive?form:null
+}
 function handleTagLink(){
  if(!revision||!location.hash.startsWith('#nfc='))return
  let id
  try{id=tagFromUrl(location.href)}catch{}
  history.replaceState(null,'',location.pathname+location.search)
  if(modal.open&&$('#amsNfc'))return $('#amsNfc').onscan(id)
+ const editor=activeEditorNfc()
+ if(editor)return editor.onscan(id)
+ // Repeated native reads of the tag already shown in this editor need no prompt.
+ if(modal.open&&$('#editor')&&id&&$('#editor').elements.nfc.value===id)return
  if(modal.open&&!confirm('Aktuellen Dialog schließen und gescannte Rolle öffnen?'))return
  openTag(id)
 }
 window.addEventListener('hashchange',()=>{
  if(!revision||!location.hash.startsWith('#nfc='))return
- if(modal.open&&$('#amsNfc'))handleTagLink()
+ if(modal.open&&($('#amsNfc')||activeEditorNfc()))handleTagLink()
  else refresh()
 })
 const canScan=()=>window.isSecureContext&&'NDEFReader' in window

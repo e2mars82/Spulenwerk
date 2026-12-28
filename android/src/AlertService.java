@@ -11,7 +11,7 @@ import org.json.*;
 
 /** User-started direct connection to the configured local Spulenwerk server. */
 public final class AlertService extends Service {
-    private static final String STATUS="connection", ACTION="actions";
+    private static final String STATUS="connection", ACTION="actions", SILENT="hms_quiet";
     private NotificationManager manager;
     private volatile HttpURLConnection pending;
     private volatile boolean stopped;
@@ -27,6 +27,11 @@ public final class AlertService extends Service {
         manager=getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(STATUS,"Serververbindung",NotificationManager.IMPORTANCE_LOW));
         manager.createNotificationChannel(new NotificationChannel(ACTION,"Aktion erforderlich",NotificationManager.IMPORTANCE_HIGH));
+        NotificationChannel quiet=new NotificationChannel(SILENT,"Stumme HMS-Hinweise",NotificationManager.IMPORTANCE_LOW);
+        quiet.setSound(null,null);
+        quiet.enableVibration(false);
+        quiet.enableLights(false);
+        manager.createNotificationChannel(quiet);
     }
 
     private Notification build(String channel,String title,String text,String target){
@@ -34,10 +39,11 @@ public final class AlertService extends Service {
                 .putExtra("target",target).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent tap=PendingIntent.getActivity(this,0,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this,channel)
-                .setSmallIcon(ACTION.equals(channel)?android.R.drawable.stat_notify_error:android.R.drawable.stat_notify_sync)
+                .setSmallIcon(STATUS.equals(channel)?android.R.drawable.stat_notify_sync:android.R.drawable.stat_notify_error)
                 .setContentTitle(title).setContentText(text).setContentIntent(tap)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setAutoCancel(ACTION.equals(channel)).setOngoing(STATUS.equals(channel))
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setAutoCancel(!STATUS.equals(channel)).setOngoing(STATUS.equals(channel))
                 .setOnlyAlertOnce(STATUS.equals(channel)).build();
     }
 
@@ -74,7 +80,8 @@ public final class AlertService extends Service {
             String incident=(key.startsWith("connection-")||key.startsWith("hms-"))?item.optString("revision",""):"";
             String slot=origin+"|"+key;
             if(incident.isEmpty()||!incident.equals(outages.getString(slot,""))){
-                manager.notify(key,2,build(ACTION,item.getString("title"),item.getString("text"),item.getString("target")));
+                String channel=key.startsWith("hms-")&&item.optBoolean("silent",false)?SILENT:ACTION;
+                manager.notify(key,2,build(channel,item.getString("title"),item.getString("text"),item.getString("target")));
                 if(!incident.isEmpty())outages.edit().putString(slot,incident).commit();
             }
             displayed.put(key,item.toString());
@@ -101,7 +108,7 @@ public final class AlertService extends Service {
             HttpURLConnection conn=null;
             try{
                 if(sid.isEmpty()||!sid.equals(session()))break;
-                URL url=new URL(origin+"/api/notifications?since="+version);
+                URL url=new URL(origin+"/api/notifications?silent_hms=1&since="+version);
                 pending=conn=(HttpURLConnection)url.openConnection();
                 conn.setInstanceFollowRedirects(false);
                 conn.setUseCaches(false);

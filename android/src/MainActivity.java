@@ -368,7 +368,7 @@ public final class MainActivity extends Activity implements NfcAdapter.ReaderCal
         settings.setAllowContentAccess(false);
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString()+" SpulenwerkNFC/1.3");
+        settings.setUserAgentString(settings.getUserAgentString()+" SpulenwerkNFC/1.4");
         web.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onShowFileChooser(WebView w,ValueCallback<Uri[]> result,FileChooserParams params){
                 if(!foreground || w.getUrl()==null || !allowed(Uri.parse(w.getUrl()))) return false;

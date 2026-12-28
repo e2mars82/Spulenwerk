@@ -10,6 +10,24 @@ let rolls=[],trash=[],events=[],catalog,page='Bestand',timer,setup,selected,reso
 const roll=id=>rolls.find(r=>r.id==id)
 const name=r=>r?'#'+r.id+' · '+esc(r.material+' '+r.shade):'Unbekannt'
 const low=r=>r.net!=null&&r.net<=r.warn
+// Missing NFC IDs are independent of stock/archived state.
+const hasNfc=r=>String(r?.nfc??'').trim().length>0
+const themeKey='spulenwerk.theme'
+let theme='dark'
+try{if(localStorage.getItem(themeKey)==='light')theme='light'}catch{}
+document.documentElement.dataset.theme=theme
+function setTheme(value){
+ theme=value==='light'?'light':'dark'
+ document.documentElement.dataset.theme=theme
+ try{localStorage.setItem(themeKey,theme)}catch{}
+ for(const field of document.querySelectorAll('[data-theme-select]'))field.value=theme
+}
+function themeControl(){
+ return '<label class="themeSetting">Design<select data-theme-select aria-label="Design"><option value="dark" '+(theme==='dark'?'selected':'')+'>Dunkel</option><option value="light" '+(theme==='light'?'selected':'')+'>Hell</option></select></label>'
+}
+document.addEventListener('change',e=>{
+ if(e.target.matches('[data-theme-select]'))setTheme(e.target.value)
+})
 let brand='',inbox={unread:0,latest:0}
 function spool(color='#35e3b2'){
  const k='s'+uid()
@@ -77,6 +95,29 @@ function accountEditor(user){
  ${own?'':btn('adminAccess','Zurück')}`,own?'ownPassword':'accountEditor')
  if(!own)$('#accountEditor').dataset.uid=user?.id||''
 }
+let hmsSettings
+async function showHms(){
+ hmsSettings=await api('admin/hms')
+ const rules=hmsSettings.rules
+ show('HMS-Benachrichtigungen',`<p>Diese Regeln gelten für alle Konten. Normal meldet die App wie bisher. Stumme HMS-Hinweise bleiben ausschließlich im separaten Verlauf der Glocke, ohne Handy- oder Uhr-Benachrichtigung.</p>
+ <div class="row">${btn('adminAccess','Zurück')}${btn('hmsNew','＋ Regel anlegen','accent')}</div>
+ <div id="hmsList">${rules.map(r=>`<article><strong>HMS ${esc(r.code)}</strong>
+ <p>${esc(r.comment||'Standardbeschreibung')}</p>
+ <div class="row"><b>${r.silent?'Stumm':'Normal'}</b><div>${btn('hmsEdit:'+r.code,'Bearbeiten')} ${btn('hmsRemove:'+r.code,'Löschen','warn')}</div></div></article>`).join('')||'<p>Noch keine Regeln angelegt.</p>'}</div>`)
+}
+function hmsEditor(code){
+ const rule=hmsSettings.rules.find(r=>r.code===code)
+ const known=hmsSettings.known.filter(c=>!hmsSettings.rules.some(r=>r.code===c))
+ show(rule?'HMS-Regel bearbeiten':'HMS-Regel anlegen',`
+ ${!rule&&known.length?`<label>Bekannten Code übernehmen<select id="knownHms"><option value="">Manuell eingeben</option>${options(known)}</select></label>`:''}
+ ${field('code','HMS-Fehlercode',rule?.code||'','text','required maxlength="40" placeholder="05000500-00010031" '+(rule?'readonly':''))}
+ <label>Android-Benachrichtigung<select name="mode">
+ <option value="normal">Normal · App-Meldung</option><option value="silent" ${rule?.silent?'selected':''}>Stumm – nur Meldungsverlauf</option></select></label>
+ ${field('comment','Kurzbeschreibung (optional)',rule?.comment||'','text','maxlength="160" placeholder="z. B. Bambu Studio prüfen"')}
+ <p>Normal: Benachrichtigung auf dem Handy und in der Glocke. Stumm: nur unter Stumme HMS im Meldungsverlauf; keine Übertragung an den Android-Benachrichtigungsdienst.</p>
+ ${btn('adminHms','Zurück')}`,'hmsEditor')
+ if($('#knownHms'))$('#knownHms').onchange=e=>$('#hmsEditor [name=code]').value=e.target.value
+}
 async function showAccess(){
  const data=await api('admin/access')
  accounts=await api('admin/users')
@@ -85,6 +126,7 @@ async function showAccess(){
  <p>Jedes Konto verwaltet einen eigenen Bestand, Drucker und Waagen. Administratoren verwalten zusätzlich Konten und Sicherungen.</p>
  <div id="userList">${accounts.map(u=>`<article><strong>${esc(u.username)}</strong> · ${u.admin?'Administrator':'Benutzer'} · ${u.enabled?'Aktiv':'Deaktiviert'}
  ${u.id===currentUser.id?btn('ownPassword','Mein Konto bearbeiten'):`<div class="row">${btn('adminEdit:'+u.id,'Bearbeiten')}${btn('adminDelete:'+u.id,'Löschen','warn')}</div>`}</article>`).join('')}</div>
+ <div class="row"><h3>HMS-Benachrichtigungen</h3>${btn('adminHms','Regeln verwalten','accent')}</div>
  <h3>Anmeldeprotokoll</h3>
  <p>30 Tage ab dem letzten Besuch · IP-Sperre für 2 Stunden nach 5 Fehlversuchen</p>
  ${data.blocked.map(x=>`<p class="warn">${esc(x.ip)} gesperrt bis ${stamp(x.blocked_until)}</p>`).join('')}
@@ -102,7 +144,7 @@ async function start(){
  <label>Passwort<input type="password" name="password" required minlength="${setup?10:1}" maxlength="256" autocomplete="${setup?'new':'current'}-password"></label>
  <div id="loginWarning" class="warn" role="alert"></div>
  ${setup?'<label>Passwort wiederholen<input required name="repeat" type="password" autocomplete="new-password"></label>':''}
- <button class="primary">${setup?'Zugang einrichten':'Anmelden'} →</button></form></section>`
+ ${themeControl()}<button class="primary">${setup?'Zugang einrichten':'Anmelden'} →</button></form></section>`
  try{
   const loginName=sessionStorage.getItem('loginName')
   if(!setup&&loginName)$('#login').elements.username.value=loginName
@@ -151,7 +193,7 @@ async function refresh(background=false){
   renderedPage=page
   updateRollDetail()
   const list=$('#inboxList')
-  if(modal.open&&list&&(previousInbox.latest!==inbox.latest||previousInbox.unread!==inbox.unread))loadInbox(list)
+  if(modal.open&&list&&(previousInbox.latest!==inbox.latest||previousInbox.unread!==inbox.unread||previousInbox.silent_count!==inbox.silent_count||previousInbox.silent_unread!==inbox.silent_unread))loadInbox(list)
   handleTagLink()
  }catch(error){
   if(id!==requestId)return
@@ -240,13 +282,14 @@ function menuIcon(name){
  }
  return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`
 }
+const mainTabs=['Bestand','AMS','Dashboard']
 let tabSwipe=null
 function swipeBlocked(){
  return modal.open||$('#accountMenu[open],.materialMenu[open]')||!window.getSelection()?.isCollapsed
 }
 root.addEventListener('touchstart',e=>{
  tabSwipe=null
- if(!['Bestand','AMS'].includes(page)||e.touches.length!==1||swipeBlocked())return
+ if(!mainTabs.includes(page)||e.touches.length!==1||swipeBlocked())return
  if(e.target.closest('header,input,select,textarea,button,label,a,summary,[draggable=true],.splitHandle,[role=separator]'))return
  const t=e.touches[0]
  if(t.clientX<16||t.clientX>innerWidth-16)return
@@ -264,8 +307,8 @@ root.addEventListener('touchend',e=>{
  if(!start||start.page!==page||e.touches.length||e.timeStamp-start.time>750||swipeBlocked())return
  const t=e.changedTouches[0], dx=t.clientX-start.x
  if(t.identifier!==start.id||Math.abs(dx)<Math.max(60,Math.min(innerWidth*.2,110))||Math.abs(dx)<1.6*Math.abs(t.clientY-start.y))return
- const target=dx<0?'AMS':'Bestand'
- if(page!==target)$('header nav [data-action="'+target+'"]')?.click()
+ const target=mainTabs[mainTabs.indexOf(page)+(dx<0?1:-1)]
+ if(target&&page!==target)$('header nav [data-action="'+target+'"]')?.click()
 },{passive:true})
 function paintBell(){
  const bell=$('#bell')
@@ -277,28 +320,37 @@ function paintBell(){
 }
 async function loadInbox(list,before=0){
  const request=list.request=Symbol()
- const data=await api('notifications/history'+(before?'?before='+before:''))
+ const scope=list.dataset.scope||'important'
+ const data=await api('notifications/history?scope='+scope+(before?'&before='+before:''))
  if(!modal.open||!list.isConnected||request!==list.request)return
- inbox={latest:data.latest,unread:data.unread}
+ inbox={latest:data.latest,unread:data.unread,silent_count:data.silent_count||0,silent_unread:data.silent_unread||0}
  paintBell()
- const all=$('#readAll')
- all.disabled=!data.unread
- all.dataset.action='inboxRead:'+data.latest
- $('#inboxCount').textContent=data.unread?data.unread+' ungelesen':'Alles gelesen'
+ updateInboxTools(list)
  const items=data.items.map(n=>{
   const stamp=new Date(n.stamp*1000)
   return `<div class="noticeTrack"><div class="noticeRow">
    <button class="inboxItem ${n.unread?'unread':''}" data-action="inboxOpen:${n.id}" data-target="${esc(n.target)}">
    <span><b>${esc(n.title)}</b><time datetime="${stamp.toISOString()}">${stamp.toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'})}</time></span>
-   <span>${esc(n.text)}</span></button>
+   <span>${esc(n.text)}</span>${n.silent?'<small>Stumm</small>':''}</button>
    <button class="noticeDelete" data-action="inboxDelete:${n.id}" aria-label="Benachrichtigung löschen · ${esc(n.title)}" title="Benachrichtigung löschen">${menuIcon('Papierkorb')}</button>
    </div></div>`
  }).join('')
- if(!before)list.innerHTML=items||'<p>Keine Benachrichtigungen im Verlauf.</p>'
+ if(!before)list.innerHTML=items||(scope==='silent'?'<p>Keine stummen HMS-Meldungen im Verlauf.</p>':'<p>Keine Benachrichtigungen im Verlauf.</p>')
  else list.insertAdjacentHTML('beforeend',items)
  const more=$('#inboxMore')
  more.hidden=!data.more
  more.dataset.action='inboxMore:'+(data.items.at(-1)?.id||0)
+}
+function updateInboxTools(list){
+ const scope=list.dataset.scope||'important'
+ const unread=scope==='silent'?inbox.silent_unread||0:inbox.unread||0
+ $('#inboxCount').textContent=unread?unread+' ungelesen':'Alles gelesen'
+ const all=$('#readAll')
+ all.disabled=!unread;all.dataset.action='inboxRead:'+inbox.latest
+ $('#clearInbox').disabled=!inbox.latest;$('#clearInbox').dataset.action='inboxClear:'+inbox.latest
+ const silent=$('#inboxSilentCount')
+ if(silent)silent.textContent=inbox.silent_count?' ('+inbox.silent_count+')':''
+ for(const button of document.querySelectorAll('[data-inbox-scope]'))button.setAttribute('aria-pressed',String(button.dataset.inboxScope===scope))
 }
 function bindInboxSwipe(list){
  let drag=null
@@ -340,23 +392,41 @@ async function deleteInboxItem(list,button,id){
   if(!modal.open||!list.isConnected)return
   track.remove()
   if(!list.childElementCount)return loadInbox(list)
-  $('#inboxCount').textContent=inbox.unread?inbox.unread+' ungelesen':'Alles gelesen'
-  $('#readAll').disabled=!inbox.unread
-  $('#readAll').dataset.action='inboxRead:'+inbox.latest
+  updateInboxTools(list)
  }finally{track.inert=false}
 }
 async function inboxAction(action,id,button){
  if(action==='inbox'){
-  show('Benachrichtigungen',`<div class="row inboxTools"><span id="inboxCount">Lade Meldungen …</span>
-   <button id="readAll" disabled>Alle als gelesen markieren</button></div>
-   <div id="inboxList"></div><button id="inboxMore" hidden>Ältere anzeigen</button>`)
-  bindInboxSwipe($('#inboxList'))
-  return loadInbox($('#inboxList'))
+  show('Benachrichtigungen',`<div class="inboxTabs" role="group" aria-label="Meldungsverlauf"><button type="button" data-inbox-scope="important" aria-pressed="true">Wichtige Meldungen</button><button type="button" data-inbox-scope="silent" aria-pressed="false">Stumme HMS<span id="inboxSilentCount"></span></button></div><div class="row inboxTools"><span id="inboxCount">Lade Meldungen …</span>
+   <button id="readAll" disabled>Alle als gelesen markieren</button>
+   <button id="clearInbox" class="warn" disabled>Alle löschen</button></div>
+   <div id="inboxList" data-scope="important"></div><button id="inboxMore" hidden>Ältere anzeigen</button>`)
+  const list=$('#inboxList')
+  bindInboxSwipe(list)
+  for(const tab of document.querySelectorAll('[data-inbox-scope]'))tab.onclick=()=>{
+   if(tab.dataset.inboxScope===list.dataset.scope)return
+   list.dataset.scope=tab.dataset.inboxScope
+   list.innerHTML='<p>Lade Meldungen …</p>'
+   $('#inboxMore').hidden=true
+   updateInboxTools(list)
+   loadInbox(list)
+  }
+  return loadInbox(list)
  }
  const list=$('#inboxList')
+ if(action==='inboxClear'){
+  if(!confirm('Alle Meldungen dieses Kontos löschen, einschließlich stummer HMS sowie älterer und ungelesener Meldungen? Offene Prüffälle bleiben erhalten.'))return
+  button.disabled=true
+  try{
+   inbox=await api('notifications/history?through='+Number(id),{},'DELETE')
+   paintBell()
+   if(modal.open&&list.isConnected)return await loadInbox(list)
+  }finally{button.disabled=!inbox.latest}
+  return
+ }
  if(action==='inboxDelete')return deleteInboxItem(list,button,id)
  if(action==='inboxMore')return loadInbox(list,Number(id))
- inbox=await api('notifications/read',{id:Number(id),through:action==='inboxRead'})
+ inbox=await api('notifications/read',{id:Number(id),through:action==='inboxRead',scope:action==='inboxRead'?(list?.dataset.scope||'important'):'all'})
  paintBell()
  if(!modal.open||!list?.isConnected)return
  if(action==='inboxRead')return loadInbox(list)
@@ -376,9 +446,9 @@ async function inboxAction(action,id,button){
  await refresh()
 }
 function navigation(){
- const tabs=['Bestand','AMS']
- const settings=['Geräte','Daten','Spulen','Spulentypen','Historie']
+ const tabs=mainTabs
  const links=items=>items.map(t=>btn(t,(items===tabs?'':menuIcon(t))+t,page===t?'active':'')).join('')
+ const group=(id,title,icon,content)=>'<details class="settingsGroup" name="spulenwerk-settings" id="'+id+'"><summary>'+menuIcon(icon)+title+'</summary><div class="settingsGroupBody">'+content+'</div></details>' 
  return `<header>${brand}<nav aria-label="Hauptnavigation">${links(tabs)}</nav>
  <div class="headerActions">
  <button id="bell" data-action="inbox" title="Benachrichtigungen" aria-haspopup="dialog">
@@ -386,13 +456,24 @@ function navigation(){
  <span hidden></span></button>
  <details id="accountMenu"><summary class="${tabs.includes(page)?'':'active'}">
  <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M2 4h16M2 10h16M2 16h16"/></svg>Menü</summary>
- <div id="accountPanel"><details open><summary>${menuIcon('Einstellungen')}Einstellungen</summary>
- <a class="androidLink" href="/api/android.apk" download><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M10 18h4M12 5v9m-4-4 4 4 4-4"/></svg>Android-App herunterladen</a>
- ${links(settings)}<details id="logMenu"><summary>${menuIcon('Log')}Log</summary>${links(['MQTT-Log'])}</details></details>
- ${currentUser.admin?btn('adminAccess',menuIcon('Administration')+'Administrationseinstellungen'):''}
- ${btn('ownPassword',menuIcon('Einstellungen')+'Mein Konto · '+esc(currentUser.username))}
- ${btn('Papierkorb',menuIcon('Papierkorb')+'<span id="trashLabel"></span>')}${btn('logout',menuIcon('Abmelden')+'Abmelden','quiet')}</div></details></div></header>`
+ <div id="accountPanel">
+ <details id="settingsMenu"><summary>${menuIcon('Einstellungen')}Einstellungen</summary>
+ <div class="settingsGroups">
+ ${group('accountSettings','Darstellung & Konto','Einstellungen',themeControl()+btn('ownPassword',menuIcon('Einstellungen')+'Mein Konto · '+esc(currentUser.username)))}
+ ${group('stockSettings','Spulen & Bestand','Spulen',links(['Spulen','Spulentypen','Historie']))}
+ ${group('deviceSettings','Geräte & Diagnose','Geräte',links(['Geräte','MQTT-Log']))}
+ ${group('dataSettings','Daten & Verwaltung','Daten',links(['Daten'])+(currentUser.admin?btn('adminAccess',menuIcon('Administration')+'Administrationseinstellungen'):''))}
+ </div></details>
+ <a class="androidLink" href="/api/android.apk" download><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M10 18h4M12 5v9m-4-4 4 4 4-4"/></svg>App herunterladen</a>
+ ${btn('Papierkorb',menuIcon('Papierkorb')+'<span id="trashLabel"></span>','trashMenuEntry')}
+ ${btn('logout',menuIcon('Abmelden')+'Abmelden','quiet')}</div></details></div></header>`
 }
+// Reset the collapsed navigation after every close; the next opening stays compact.
+document.addEventListener('toggle',e=>{
+ if(e.target.id==='accountMenu'&&!e.target.open){
+  for(const node of e.target.querySelectorAll('details[open]'))node.open=false
+ }
+},true)
 document.addEventListener('click',e=>{
  const menu=$('#accountMenu[open]')
  if(menu&&(!menu.contains(e.target)||e.target.closest('button,a')))menu.open=false
@@ -448,6 +529,7 @@ function render(update,printerChange){
  <select id="makerFilter" aria-label="Hersteller"></select>
  ${materialMenu('material')}
  <select id="status" aria-label="Status">${options(['Aktiv','Niedrig','Archiv'])}</select>
+ <select id="nfcFilter" aria-label="NFC-Status"><option value="">Alle NFC-Status</option><option value="with">Mit NFC</option><option value="without">Ohne NFC</option></select>
  <select id="order" aria-label="Sortierung">${options(['Neueste zuerst','Restmenge ↑','Hersteller A–Z','Hersteller Z–A','Lagerort','Restmenge ↓'])}</select>
  <div id="weightFilter">
  <label><input id="weightActive" type="checkbox"> Restgewicht</label>
@@ -476,6 +558,7 @@ function render(update,printerChange){
  $('#recent').innerHTML=historyHtml(jobs.slice(0,3))
  $('.filters').oninput=cards; cards()
  }else if(page==='AMS')renderAMS(view,update)
+ else if(page==='Dashboard')renderDashboard(view,update,printerChange)
  else if(page==='Historie')view.innerHTML=historyHtml(events)
  else if(page==='MQTT-Log')renderMqttLog(view,update)
  else if(page==='Papierkorb'){
@@ -592,11 +675,12 @@ function rollAssignments(){
 function cards(){
  const assigned=rollAssignments()
  const q=$('#search').value.toLowerCase(),m=selectedMaterials($('#material'),rolls),s=$('#status').selectedIndex,o=$('#order').selectedIndex
- const maker=$('#makerFilter').value
+ const maker=$('#makerFilter').value,nfc=$('#nfcFilter').value
  const byWeight=$('#weightActive').checked,min=$('#weightMin').valueAsNumber,max=$('#weightMax').valueAsNumber
- const filters=[q,m.size,s,maker,byWeight].filter(Boolean).length
+ const filters=[q,m.size,s,maker,nfc,byWeight].filter(Boolean).length
  $('#filterCount').textContent=filters?' · '+filters+' aktiv':''
  const list=rolls.filter(r=>{
+  if(nfc==='with'&&!hasNfc(r)||nfc==='without'&&hasNfc(r))return false
   if(byWeight){
    if(r.net==null)return false
    const grams=wholeGrams(r.net/1000)
@@ -613,7 +697,7 @@ function cards(){
  $('#cards').innerHTML=list.length?list.map(r=>{
  const pct=r.initial&&r.net!=null?Math.round(100*r.net/r.initial):null
  return `<article class="card"><div class="row"><label class="pickRoll"><input type="checkbox" data-pick-roll="${r.id}" aria-label="Spule #${r.id} auswählen"><small>${esc(r.maker)} · #${r.id}</small></label>${low(r)?'<b class="warn">Niedrig</b>':''}</div>
- <div class="info">${rollPicture(r)}<div><h2>${esc(r.material)}</h2>${esc(r.shade||r.color)}<p>${esc(r.location||'Kein Lagerort')}</p></div></div>
+ <div class="info">${rollMedia(r)}<div><h2>${esc(r.material)}</h2>${esc(r.shade||r.color)}<p>${esc(r.location||'Kein Lagerort')}</p></div></div>
  ${assigned.has(r.id)?`<div class="stockSlot" title="Zugeordneter Drucker">
  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18M9 8v4l3 2 3-2V8M7 17h10"/></svg>
  <span>${esc(assigned.get(r.id))}</span></div>`:''}
@@ -652,6 +736,7 @@ function historyHtml(list){
  <details><summary>Ereignis-ID</summary>${esc(e.id)} ${e.issue?esc(JSON.stringify(e.payload.lines)):''} ${esc(e.payload.resolves)} ${e.payload.review_reason?' · Geprüft und gebucht · '+esc(e.payload.review_reason):''}</details></article>`).join('')||'<p>Noch keine Einträge.</p>'
 }
 function show(title,html,form='',submit='Speichern'){
+ $('#editor')?.cancelNfcScan?.()
  modal.innerHTML=`<div class="row"><h2>${title}</h2>${btn('close','Schließen')}</div>${form?`<form id="${form}">${html}<button class="primary">${submit}</button></form>`:html}`
  if(!modal.open)modal.showModal()
  modal.scrollTop=0
@@ -709,6 +794,62 @@ function setupChoice(input,entries){
  }
  select.onchange=()=>{update();if(!input.hidden){input.focus();input.select()}}
  update()
+}
+// Use known product colour names from this account. Free text remains valid.
+function setupShadeAutocomplete(input,entries){
+ const normalize=value=>String(value??'').trim().toLocaleLowerCase('de-DE')
+ const unique=new Map()
+ for(const name of entries||[])if(normalize(name)&&!unique.has(normalize(name)))unique.set(normalize(name),String(name).trim())
+ const values=[...unique.values()].sort(collator.compare)
+ const label=input.closest('label'),wrap=document.createElement('div'),list=document.createElement('div')
+ wrap.className='shadeAutocomplete';label.before(wrap);wrap.append(label,list)
+ list.id='shadeSuggestions';list.className='shadeSuggestions';list.setAttribute('role','listbox');list.setAttribute('aria-label','Bekannte Farbnamen');list.hidden=true
+ input.autocomplete='off';input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-controls',list.id);input.setAttribute('aria-expanded','false')
+ input.placeholder='Farbname eingeben'
+ let matches=[],active=-1
+ function close(){
+  list.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');active=-1
+ }
+ function highlight(index){
+  active=index
+  const options=[...list.children]
+  options.forEach((option,i)=>option.setAttribute('aria-selected',String(i===index)))
+  if(index>=0){input.setAttribute('aria-activedescendant',options[index].id);options[index].scrollIntoView({block:'nearest'})}
+  else input.removeAttribute('aria-activedescendant')
+ }
+ function choose(index){
+  if(matches[index]===undefined)return
+  input.value=matches[index];input.focus();close()
+  input.dispatchEvent(new Event('change',{bubbles:true}))
+ }
+ function suggest(){
+  const q=normalize(input.value)
+  if(q.length<2){close();return}
+  matches=values.filter(value=>normalize(value).startsWith(q)&&normalize(value)!==q).slice(0,12)
+  if(!matches.length){close();return}
+  list.replaceChildren()
+  matches.forEach((value,i)=>{
+   const option=document.createElement('button')
+   option.type='button';option.tabIndex=-1;option.id='shadeOption'+i;option.setAttribute('role','option');option.setAttribute('aria-selected','false')
+   option.textContent=value
+   option.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')e.preventDefault()})
+   option.onclick=()=>choose(i)
+   list.append(option)
+  })
+  active=-1;list.hidden=false;input.setAttribute('aria-expanded','true');input.removeAttribute('aria-activedescendant')
+ }
+ input.addEventListener('input',suggest)
+ input.addEventListener('focus',suggest)
+ wrap.addEventListener('focusout',()=>{
+  setTimeout(()=>{if(!wrap.contains(document.activeElement))close()},150)
+ })
+ input.addEventListener('keydown',e=>{
+  if(list.hidden)return
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+   e.preventDefault();highlight(e.key==='ArrowDown'?(active+1)%matches.length:(active<0?matches.length-1:(active-1+matches.length)%matches.length))
+  }else if(e.key==='Enter'&&active>=0){e.preventDefault();choose(active)}
+  else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close()}
+ })
 }
 function trashView(){
  if(!trash.length)return '<article class="empty">Der Papierkorb ist leer.</article>'
@@ -769,6 +910,10 @@ function photoUrl(r,pid,small=false){
 }
 function rollPicture(r){
  return r?.photos?.length?'<img loading="lazy" class="rollPhoto" alt="Spulenfoto" src="'+photoUrl(r,r.photos[0],true)+'">':spool(r?.color)
+}
+// Keep the badge separate from the photo and generated SVG; never change image files.
+function rollMedia(r){
+ return '<div class="rollMedia">'+rollPicture(r)+(hasNfc(r)?'':'<span class="noNfcBadge" title="Kein NFC-Tag hinterlegt">Ohne NFC</span>')+'</div>'
 }
 function photoPanel(r,editing=false){
  const ids=r?.photos||[]
@@ -919,14 +1064,14 @@ function rollSummary(r){
  const field=(label,value)=>`<div><dt>${label}</dt><dd>${esc(value||'–')}</dd></div>`
  const price=r.price==null?'–':euros(r.price)
  return `<section class="rollHero">
- <div class="rollIdentity">${rollPicture(r)}<div>
+ <div class="rollIdentity">${rollMedia(r)}<div>
  <small>${esc(r.maker||'–')}</small><strong>${esc(r.material||'–')}</strong>
  <div class="shadeChip"><i style="background:${color||'transparent'}"></i>${esc(r.shade||'–')} <code>${color.toUpperCase()||'–'}</code></div></div></div>
  <div class="row"><small>Füllgrad</small><b>${percent==null?'–':percent+' %'}</b></div>
  <div class="fillTrack"><div style="width:${Math.min(100,Math.max(0,percent||0))}%;background:${color||'var(--mint)'}"></div></div>
  <dl class="rollWeights">${field('Bestand',gram(r.net))+field('Originalfüllung',gram(r.initial))+field('Verbraucht',consumed)}</dl></section>
  <div id="rollSlots">${rollSlots(r)}</div>
- <dl class="rollFacts">${field('Spulentyp',r.spool)+field('Lagerort',r.location)+field('Kaufdatum',r.bought?.split('-').reverse().join('.'))+field('Kaufpreis',price)+field('NFC-Kennung',r.nfc)+field('Durchmesser',r.diameter?num(r.diameter)+' mm':'–')}</dl>
+ <dl class="rollFacts">${field('Spulentyp',r.spool)+field('Lagerort',r.location)+field('Kaufdatum',r.bought?.split('-').reverse().join('.'))+field('Kaufpreis',price)+field('NFC-Kennung',hasNfc(r)?r.nfc:'Ohne NFC')+field('Durchmesser',r.diameter?num(r.diameter)+' mm':'–')}</dl>
  <div class="rollNotes"><small>Notizen</small><div>${esc(r.notes||'–')}</div></div>`
 }
 function rollSlots(r){
@@ -997,14 +1142,15 @@ function editor(r){
   return field(k,t,value,type,attr)
  }
  show(r?'Rolle bearbeiten':'Neue Rolle',`${photoPanel(r,true)}<div class="grid">
- ${f('maker','Hersteller *','','text','required')+f('material','Material *','PLA','text','required')+f('shade','Farbname')+f('color','Farbe (HEX)','#36d3ae','color')+f('diameter','Durchmesser (mm) *',1.75,'number','required')+f('nfc','NFC-Kennung')+f('initial','Originalfüllung (g)','','number')+(r?'':f('net','Aktueller Rest (g)','','number'))+f('spool','Spulentyp')+f('tare','Leergewicht (g)','','number')+f('warn','Warnschwelle (g) *',100,'number','required')+f('location','Lagerort')+f('price','Kaufpreis (€)','','number')+f('bought','Kaufdatum','','date')}
+ ${f('maker','Hersteller *','','text','required')+f('material','Material *','PLA','text','required')+f('shade','Farbname')+f('color','Farbe (HEX)','#36d3ae','color')+f('diameter','Durchmesser (mm) *',1.75,'number','required')+editorNfcField(r)+f('initial','Originalfüllung (g)',1000,'number')+(r?'':f('net','Aktueller Rest (g)','','number'))+f('spool','Spulentyp')+f('tare','Leergewicht (g)','','number')+f('warn','Warnschwelle (g) *',100,'number','required')+f('location','Lagerort')+f('price','Kaufpreis (€)','','number')+f('bought','Kaufdatum','','date')}
  </div><label>Notizen<textarea name="notes">${esc(r?.notes)}</textarea></label><p>Leere Gewichte bleiben unbekannt. ${r?'Restbestand über Korrektur ändern.':''}</p>`,'editor')
  const form=$('#editor')
  if(r)for(const k of ['initial','tare','warn'])form.elements[k].originalMg=r[k]
  bindPhotos(r,form)
- form.elements.nfc.placeholder='Tag-ID oder UID-…'
+ bindEditorNfc(form,r)
  setupChoice(form.elements.maker,catalog.makers)
  setupChoice(form.elements.material,catalog.materials)
+ setupShadeAutocomplete(form.elements.shade,catalog.shades||rolls.map(item=>item.shade))
  const types=catalog.spools,select=document.createElement('select')
  select.name='spool'
  select.add(new Option('Ohne Zuordnung',''))
@@ -1082,10 +1228,23 @@ document.addEventListener('click',async e=>{
  if(a==='bulk')return bulkAction(id)
  if(a==='trashBulk')return trashBulk(id)
  if(['discard','restore','purge'].includes(a))return trashAction(a,id,button)
+ if(a==='dashboard-ams'){
+  if(!printers.some(p=>String(p.id)===id))return notice('Drucker nicht mehr vorhanden.')
+  try{localStorage.setItem('ams.printer',id)}catch{}
+  page='AMS';renderedPage=null;return refresh()
+ }
  if(a.startsWith('printer-'))return printerAction(a,id,button)
  if(a.startsWith('spool-'))return spoolAction(a,id)
  if(a==='close')modal.close()
  else if(a==='adminAccess')await showAccess()
+ else if(a==='adminHms')await showHms()
+ else if(a==='hmsNew'||a==='hmsEdit')hmsEditor(id)
+ else if(a==='hmsRemove'){
+  if(confirm('Regel für HMS '+id+' löschen und die Standardmeldung wiederherstellen?')){
+   await api('admin/hms/'+id,{},'DELETE')
+   await showHms()
+  }
+ }
  else if(a==='ownPassword')accountEditor(currentUser)
  else if(a==='adminAdd')accountEditor()
  else if(a==='adminEdit')accountEditor(accounts.find(u=>u.id===Number(id)))
@@ -1123,6 +1282,9 @@ document.addEventListener('submit',async e=>{
  if(setup&&d.password!==d.repeat)return notice('Passwörter stimmen nicht überein.')
  await api('auth',{setup,username:d.username,password:d.password})
  currentUser=(await api('auth')).user
+ }else if(form.id==='hmsEditor'){
+  await api('admin/hms',{code:d.code,comment:d.comment,silent:d.mode==='silent'})
+  return await showHms()
  }else if(form.id==='accountEditor'||form.id==='ownPassword'){
   if(d.password!==d.repeat)return notice('Passwörter stimmen nicht überein.')
   if(form.id==='ownPassword'){

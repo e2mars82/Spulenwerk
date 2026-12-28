@@ -34,7 +34,7 @@ import re
 import scales
 import scale_store
 
-VERSION = "1.23.10"
+VERSION = "1.26.1"
 
 DB = Path(os.getenv("DATA_DIR", "data")) / "bestand.sqlite"
 MIGRATIONS = ["""
@@ -257,6 +257,9 @@ CREATE UNIQUE INDEX notices_active ON notification_history(owner,key) WHERE acti
 MIGRATIONS.append("ALTER TABLE notification_history ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0;")
 MIGRATIONS.append("ALTER TABLE printers ADD COLUMN hms_state TEXT NOT NULL DEFAULT '{}';")
 MIGRATIONS.append("ALTER TABLE printers ADD COLUMN mute_studio INTEGER NOT NULL DEFAULT 0;")
+MIGRATIONS.append("""CREATE TABLE hms_rules(
+ code TEXT PRIMARY KEY, silent INTEGER NOT NULL, comment TEXT NOT NULL
+);""")
 FINISH_NOTICE_SECONDS=12*60*60
 account_id=ContextVar("account_id",default=1)
 SESSION_SECONDS=30*24*3600
@@ -393,7 +396,7 @@ def index():
 
 @app.get("/api/android.apk")
 def android_package():
-    apk = Path(__file__).with_name("Spulenwerk-NFC-1.3.1.apk")
+    apk = Path(__file__).with_name("Spulenwerk-NFC-1.4.0.apk")
     if not apk.is_file():
         raise HTTPException(404,"Android-App fehlt im Serverpaket.")
     return FileResponse(apk,filename=apk.name,media_type="application/vnd.android.package-archive",
@@ -483,6 +486,73 @@ def require_admin(db,req):
     if not actor:
         raise HTTPException(403,"Administratorrechte erforderlich.")
     return actor
+
+
+def hms_code(raw):
+    digits=re.sub(r"[ -]","",raw.upper().removeprefix("HMS").strip())
+    if not re.fullmatch(r"[0-9A-F]{8}(?:[0-9A-F]{8})?",digits):
+        return None
+    return digits[:8]+"-"+digits[8:] if len(digits)==16 else digits
+
+
+class HmsRule(BaseModel):
+    code:str=Field(max_length=40)
+    silent:bool
+    comment:str=Field(default="",max_length=160)
+
+
+@app.get("/api/admin/hms")
+def list_hms_rules(req:Request):
+    with database() as db:
+        user=require_admin(db,req)
+        codes={printer_watch.STUDIO_HMS}
+        for row in db.execute("SELECT hms_state FROM printers WHERE owner=?",(user["id"],)):
+            codes.update(json.loads(row[0]))
+        for row in db.execute("""SELECT DISTINCT key FROM notification_history
+                              WHERE owner=? AND dismissed=0 AND key LIKE 'hms-%'""",(user["id"],)):
+            codes.add(row[0].split("-",2)[-1])
+        rules=[dict(r) for r in db.execute("SELECT * FROM hms_rules ORDER BY code")]
+        return dict(rules=rules,known=sorted({hms_code(c) for c in codes if hms_code(c)}))
+
+
+@app.post("/api/admin/hms")
+def save_hms_rule(data:HmsRule,req:Request):
+    code=hms_code(data.code)
+    if not code:
+        raise HTTPException(422,"Bitte 8 oder 16 hexadezimale Stellen eingeben, z. B. 05000500-00010031.")
+    with database(True) as db:
+        require_admin(db,req)
+        db.execute("""INSERT INTO hms_rules(code,silent,comment) VALUES(?,?,?)
+                   ON CONFLICT(code) DO UPDATE SET silent=excluded.silent,comment=excluded.comment""",
+                   (code,data.silent," ".join(data.comment.split())))
+        # Rules are global; refresh all owners when classification changes.
+        db.execute("UPDATE stock_revision SET token=lower(hex(randomblob(16)))")
+    return dict(code=code)
+
+
+@app.delete("/api/admin/hms/{code}")
+def delete_hms_rule(code:str,req:Request):
+    with database(True) as db:
+        require_admin(db,req)
+        if not db.execute("DELETE FROM hms_rules WHERE code=?",(hms_code(code),)).rowcount:
+            raise HTTPException(404,"HMS-Regel nicht gefunden.")
+        db.execute("UPDATE stock_revision SET token=lower(hex(randomblob(16)))")
+    return True
+
+
+def hms_rules(db):
+    return {r["code"]:r for r in db.execute("SELECT * FROM hms_rules")}
+
+
+def hms_notice(raw,rules):
+    code=hms_code(raw) or raw
+    rule=rules.get(code)
+    label="HMS-Meldung" if code=="unknown" else "HMS "+code
+    comment=rule["comment"] if rule else ""
+    if not comment and code==printer_watch.STUDIO_HMS:
+        comment="Möglicher Versionskonflikt mit Bambu Studio/Suite. Details am Drucker prüfen"
+    return dict(text=label+(" · "+comment if comment else " am Drucker prüfen"),
+                silent=bool(rule and rule["silent"]))
 
 
 @app.get("/api/admin/users")
@@ -1222,6 +1292,7 @@ def action_alerts(req):
     with database() as db:
         cases=db.execute("""SELECT id,title FROM events WHERE owner=? AND issue IS NOT NULL
                             AND resolved=0 AND review<>'skip' ORDER BY rowid DESC""",(uid,)).fetchall()
+        rules=hms_rules(db)
         devices=db.execute("""SELECT id,name,monitor,error,report,outage,hms_state,mute_studio,finished_id,finished_name,finished_at
                               FROM printers WHERE owner=? ORDER BY id""",(uid,)).fetchall()
     alerts=[]
@@ -1241,13 +1312,10 @@ def action_alerts(req):
             state=report.get("gcode_state")
             code=str(report.get("print_error",0))
             for hms,incident in json.loads(device["hms_state"]).items():
-                label="HMS-Meldung" if hms=="unknown" else "HMS "+hms
-                if hms==printer_watch.STUDIO_HMS:
-                    if device["mute_studio"]:
-                        continue
-                    label+=" · Möglicher Versionskonflikt mit Bambu Studio/Suite. Details"
+                if hms_code(hms)==printer_watch.STUDIO_HMS and device["mute_studio"]:
+                    continue
                 alerts.append(dict(key=f"hms-{pid}-{hms}",target=f"printer-{pid}",title=device["name"],
-                                   text=label+" am Drucker prüfen",revision=incident["id"]))
+                                   revision=incident["id"],**hms_notice(hms,rules)))
             reason=None
             if device["outage"]:
                 reason="Verbindung zum Drucker prüfen"
@@ -1264,10 +1332,30 @@ def action_alerts(req):
     return dict(version=version,alerts=alerts)
 
 
+# Classify history dynamically by the current HMS rule. The key prefix contains
+# the printer ID; isolate the HMS code after that ID, not any other messages.
+# This keeps silent incidents searchable without an unread bell badge.
+SILENT_HMS_SQL = """EXISTS (SELECT 1 FROM hms_rules rule
+    WHERE rule.silent=1 AND n.key LIKE 'hms-%'
+    AND replace(rule.code,'-','') =
+        replace(replace(upper(substr(n.key,instr(substr(n.key,5),'-')+5)),'-',''),' ',''))"""
+
+
+def notice_scope(scope):
+    if scope == "silent":
+        return " AND " + SILENT_HMS_SQL
+    if scope == "important":
+        return " AND NOT " + SILENT_HMS_SQL
+    return ""
+
+
 def inbox_summary(db):
-    count=db.execute("SELECT count(*) FROM notification_history WHERE owner=current_owner() AND unread=1").fetchone()[0]
-    latest=db.execute("SELECT max(id) FROM notification_history WHERE owner=current_owner() AND dismissed=0").fetchone()[0]
-    return dict(unread=count,latest=latest or 0)
+    where = " FROM notification_history n WHERE n.owner=current_owner() AND n.dismissed=0"
+    count=db.execute("SELECT count(*)"+where+" AND n.unread=1"+notice_scope("important")).fetchone()[0]
+    silent_count=db.execute("SELECT count(*)"+where+notice_scope("silent")).fetchone()[0]
+    silent_unread=db.execute("SELECT count(*)"+where+" AND n.unread=1"+notice_scope("silent")).fetchone()[0]
+    latest=db.execute("SELECT max(n.id)"+where).fetchone()[0]
+    return dict(unread=count,latest=latest or 0,silent_count=silent_count,silent_unread=silent_unread)
 
 
 def record_notifications(owner,alerts):
@@ -1294,12 +1382,34 @@ def record_notifications(owner,alerts):
 
 
 @app.get("/api/notifications/history")
-def notification_history(before:int|None=None):
+def notification_history(before:int|None=None,scope:Literal["all","important","silent"]="all"):
     with database() as db:
-        rows=db.execute("""SELECT id,stamp,target,title,text,unread FROM notification_history
-                           WHERE owner=current_owner() AND dismissed=0 AND id<? ORDER BY id DESC LIMIT 31""",
+        rows=db.execute("""SELECT n.id,n.stamp,n.target,n.title,n.text,n.unread,n.key FROM notification_history n
+                           WHERE n.owner=current_owner() AND n.dismissed=0 AND n.id<?"""
+                        +notice_scope(scope)+" ORDER BY n.id DESC LIMIT 31",
                         (min(before,2**63-1) if before is not None else 2**63-1,)).fetchall()
-        return dict(**inbox_summary(db),items=[dict(r) for r in rows[:30]],more=len(rows)>30)
+        rules=hms_rules(db)
+        items=[]
+        for row in rows[:30]:
+            item=dict(row)
+            key=item.pop("key")
+            if key.startswith("hms-"):
+                item.update(hms_notice(key.split("-",2)[-1],rules))
+            items.append(item)
+        return dict(**inbox_summary(db),items=items,more=len(rows)>30)
+
+
+@app.delete("/api/notifications/history")
+def clear_notifications(through:int):
+    # The confirmation only covers the snapshot the user has seen.
+    if not 0<through<2**63:
+        raise HTTPException(422,"Ungültige Meldungsnummer.")
+    with database(True) as db:
+        db.execute("DELETE FROM notification_history WHERE owner=current_owner() AND active=0 AND id<=?",(through,))
+        db.execute("""UPDATE notification_history SET dismissed=1,unread=0
+                      WHERE owner=current_owner() AND active=1 AND id<=?""",(through,))
+        db.execute("UPDATE stock_revision SET token=lower(hex(randomblob(16))) WHERE owner=current_owner()")
+        return inbox_summary(db)
 
 
 @app.delete("/api/notifications/history/{notice_id}")
@@ -1321,26 +1431,36 @@ def delete_notice(notice_id:int):
 class ReadNotice(BaseModel):
     id:int=Field(gt=0,lt=2**63)
     through:bool=False
+    scope:Literal["all","important","silent"]="all"
 
 
 @app.post("/api/notifications/read")
 def read_notice(data:ReadNotice):
     with database(True) as db:
-        changed=db.execute("""UPDATE notification_history SET unread=0 WHERE owner=current_owner()
-                              AND unread=1 AND (id=? OR (? AND id<?))""",(data.id,data.through,data.id))
+        changed=db.execute("""UPDATE notification_history AS n SET unread=0 WHERE n.owner=current_owner()
+                              AND n.unread=1 AND (n.id=? OR (? AND n.id<?))"""
+                           +notice_scope(data.scope if data.through else "all"),(data.id,data.through,data.id))
         if changed.rowcount:
             db.execute("UPDATE stock_revision SET token=lower(hex(randomblob(16))) WHERE owner=current_owner()")
         return inbox_summary(db)
 
 
 @app.get("/api/notifications")
-async def notifications(req:Request,since:str=""):
+async def notifications(req:Request,since:str="",silent_hms:bool=False):
+    # The legacy silent_hms parameter is accepted but deliberately ignored.
+    # No Android version may receive a muted HMS alert (including smartwatches
+    # mirroring Android notifications). The complete history remains on the server.
     deadline=time.monotonic()+24
+    last_snapshot=None
     while True:
         result=await run_in_threadpool(action_alerts,req)
-        if result["version"]!=since or time.monotonic()>=deadline:
+        if result["version"]!=last_snapshot:
             await run_in_threadpool(record_notifications,req.state.user["id"],result["alerts"])
-            return result
+            last_snapshot=result["version"]
+        visible=[item for item in result["alerts"] if not item.get("silent")]
+        version=hashlib.sha256(json.dumps([req.state.user["id"],visible],sort_keys=True).encode()).hexdigest()
+        if version!=since or time.monotonic()>=deadline:
+            return dict(version=version,alerts=visible)
         if await req.is_disconnected():
             return Response(status_code=204)
         await asyncio.sleep(3)
@@ -1793,7 +1913,7 @@ def backup():
             # so no deleted data survives on free pages in a personal backup.
             uid=account_id.get()
             copy.execute("PRAGMA secure_delete=ON")
-            for table in ("browser_sessions","login_attempts","access_log","mqtt_log"):
+            for table in ("browser_sessions","login_attempts","access_log","mqtt_log","hms_rules"):
                 copy.execute(f"DELETE FROM {table}")
             for table in ("entries","trash","photos"):
                 copy.execute(f"DELETE FROM {table} WHERE roll NOT IN (SELECT id FROM rolls WHERE owner=?)",(uid,))

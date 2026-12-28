@@ -38,7 +38,7 @@ if (!(Test-Path "$keys\local.p12")) {
  & "$Jdk\bin\keytool.exe" -genkeypair -alias spulenwerk -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Spulenwerk Lokal" -keystore "$keys\local.p12" -storepass:file "$keys\local.pass"
  Check-BuildStep
 }
-$apk="Spulenwerk-NFC-1.3.1.apk"
+$apk="Spulenwerk-NFC-1.4.0.apk"
 & "$Jdk\bin\java.exe" -jar "$Tools\lib\apksigner.jar" sign --ks "$keys\local.p12" --ks-pass "file:$keys\local.pass" --out $apk "$dir\aligned.apk"
 Check-BuildStep
 & "$Jdk\bin\java.exe" -jar "$Tools\lib\apksigner.jar" verify --verbose --print-certs $apk

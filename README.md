@@ -1,34 +1,51 @@
 # Spulenwerk
 
-**Lokale Filamentverwaltung für den 3D-Druck · Version 1.23.10**
+**Lokale Filamentverwaltung für den 3D-Druck · Version 1.26.1**
 
-Wische im **Bestand** nach links zu **AMS** und dort nach rechts zurück. Bei geöffneten Menüs und Dialogen bleibt der Reiter aktiv. In beiden Ansichten kannst du im Materialfilter mehrere Materialien gleichzeitig ankreuzen.
+Wische im **Bestand** nach links zu **AMS** und weiter zum **Dashboard**; nach rechts geht es zurück. Bei geöffneten Menüs und Dialogen bleibt der Reiter aktiv. In beiden Ansichten kannst du im Materialfilter mehrere Materialien gleichzeitig ankreuzen.
 
-Unter **Bestand → Filter → Restgewicht** setzt der linke Griff die Untergrenze und der rechte die Obergrenze. Der Bereich gilt für die angezeigten vollen Gramm einschließlich beider Grenzen. Gleiche Werte filtern nach einem einzelnen Gewicht. Entferne das Häkchen, um den Filter zurückzusetzen und auch Spulen über 1.000 g oder mit unbekanntem Gewicht zu sehen. Über **Sortierung** lässt sich die Restmenge aufsteigend oder absteigend sortieren. Unter **Menü → Einstellungen** findest du Geräte, Daten, Spulen, Spulentypen und die Historie. **Papierkorb** und **Abmelden** stehen direkt im Menü.
+Unter **Bestand → Filter → Restgewicht** setzt der linke Griff die Untergrenze und der rechte die Obergrenze. Der Bereich gilt für die angezeigten vollen Gramm einschließlich beider Grenzen. Gleiche Werte filtern nach einem einzelnen Gewicht. Entferne das Häkchen, um den Filter zurückzusetzen und auch Spulen über 1.000 g oder mit unbekanntem Gewicht zu sehen. Über **Sortierung** lässt sich die Restmenge aufsteigend oder absteigend sortieren. 
+
+**Neu in Version 1.26.0:** Der dritte Hauptreiter **Dashboard** zeigt alle eingerichteten Drucker mit Live-Status, Druckvorschau (falls verfügbar), Auftragsname, Fortschritt, Layern sowie Restlaufzeit und Fertigstellungszeit. In jeder Karte stehen Materialverbrauch und Materialkosten bisher und laut Gesamtplan. Die Kosten werden je zugeordneter Spule als Verbrauch × Kaufpreis ÷ Originalfüllung berechnet. Erkannte Spulenwechsel werden berücksichtigt, fehlende Preise oder Mengen klar angezeigt. Nicht live überwachte Drucker werden als manuell beziehungsweise offline gekennzeichnet. Das Dashboard sendet keine Drucker-Steuerbefehle und bucht keinen zusätzlichen Filamentverbrauch. Strom wird nicht berechnet.
+
+Beim Anlegen einer Rolle ist die **Originalfüllung mit 1.000 g** vorbelegt und kann überschrieben werden. Das aktuelle Restgewicht bleibt eine unabhängige Eingabe. Im Feld **Farbname** erscheinen nach zwei eingegebenen Zeichen passende Namen bereits genutzter Farben; neue Farbnamen bleiben frei eingebbar.
+
+**Menü ab 1.25.0:** Rechts oben findest du nur **Einstellungen**, **App herunterladen**, **Papierkorb** und **Abmelden**. Die Einstellungen enthalten vier aufklappbare Gruppen:
+- **Darstellung & Konto**: Design (Hell/Dunkel), Mein Konto.
+- **Spulen & Bestand**: Spulen, Spulentypen und Historie.
+- **Geräte & Diagnose**: Geräte und MQTT-Log.
+- **Daten & Verwaltung**: Daten und für Administratoren Administrationseinstellungen.
+
+**NFC-Zuordnung und Filter:** Bestand → Filter → NFC-Status trennt Rollen mit und ohne Tag; Rollen ohne Tag tragen das orangefarbene Diagonalband „Ohne NFC“. Öffne eine vorhandene Rolle über **Bearbeiten** und tippe bei leerer NFC-Kennung auf **NFC-Tag zuweisen**. Halte den Tag ans Android-Handy, prüfe die angezeigte Kennung und bestätige mit **Speichern**. Dabei wird keine neue Rolle angelegt. Eine bereits vergebene Kennung kann nicht doppelt zugeordnet werden. Manuelle Eingabe bleibt möglich; direkter Browser-Scan erfordert Web NFC und vertrauenswürdiges HTTPS.
 
 [Aktuelle Filamentverwaltung.zip herunterladen](https://github.com/e2mars82/Spulenwerk/releases/latest/download/Filamentverwaltung.zip) · [Alle Versionen](https://github.com/e2mars82/Spulenwerk/releases)
 
 ## Einblicke in Spulenwerk
 
-Aktuelle Oberfläche von Spulenwerk 1.23.10. Die folgenden Aufnahmen zeigen einen Beispielbestand mit simuliertem AMS-Drucker; es werden keine persönlichen Daten verwendet.
+Aktuelle Oberfläche von Spulenwerk **1.26.1**. Die folgenden Screenshots zeigen die echte Weboberfläche mit ausschließlich fiktiven Beispielspulen, simulierten Druckern und Beispielvorschauen. Keine persönlichen Daten. Das helle und dunkle Design sind umschaltbar.
 
 ### Weboberfläche
 
-**Filamentbestand** – Kennzahlen, Material- und Herstellerfilter, Restgewicht, Lagerwert und Rollenübersicht.
+**Filamentbestand** – NFC-Statusfilter, diagonale Kennzeichnung für Spulen ohne NFC, Material- und Gewichtsfilter.
 
 ![Weboberfläche: Filamentbestand](docs/screenshots/web-bestand.png)
 
-**AMS-Ansicht** – Belegung der Fächer, Farben, Füllstände und Restmengen sowie Zuordnung der aktiven Rollen.
+**AMS-Ansicht** – Belegung der Fächer, Farben, Füllstände und Zuordnung der aktiven Rollen.
 
 ![Weboberfläche: AMS-Ansicht](docs/screenshots/web-ams.png)
 
-### Android-App (1.3.1)
+**Dashboard** – alle Drucker mit Status, Auftragsvorschau, Fortschritt, Layerstand, Restlaufzeit und Materialverbrauch sowie Materialkosten. Fehlende Preise und Zuordnungen bleiben sichtbar; Stromkosten werden nicht geschätzt.
 
-Die Android-App stellt dieselbe responsive Spulenwerk-Oberfläche in einer WebView dar. Die Mobilansichten hier wurden mit der aktuellen Weboberfläche in einem Android-WebView-Viewport aufgenommen; sie zeigen keine native NFC-Hardwarefunktion.
+![Weboberfläche: Dashboard](docs/screenshots/web-dashboard.png)
+
+### Android-App (1.4.0)
+
+Die mobile Darstellung der serverseitigen Weboberfläche im App-Format; die Screenshots zeigen nicht den nativen NFC-Leser oder das Android-Benachrichtigungsfenster.
 
 <p align="center">
-  <img src="docs/screenshots/app-bestand.png" alt="Mobile App-Ansicht: Filamentbestand" width="310">
-  <img src="docs/screenshots/app-ams.png" alt="Mobile App-Ansicht: AMS-Belegung" width="310">
+  <img src="docs/screenshots/app-bestand.png" alt="Mobile App-Ansicht: Filamentbestand" width="285">
+  <img src="docs/screenshots/app-ams.png" alt="Mobile App-Ansicht: AMS-Belegung" width="285">
+  <img src="docs/screenshots/app-dashboard.png" alt="Mobile Dashboard-Druckerkarte" width="285">
 </p>
 
 
@@ -66,11 +83,11 @@ Die Spulendetails zeigen den gebuchten Bestand als Anteil der Originalfüllung. 
 
 Bei der Ersteinrichtung erhält das erste Konto Administratorrechte. Beim Update von 1.18.0 übernimmt das älteste vorhandene Administratorkonto den bisher gemeinsamen Bestand, alle Geräte, Fotos und Buchungen. Die frühere Datenbank enthält keine zuverlässige Zuordnung zu einzelnen Personen. Alle anderen Konten beginnen mit leerem Bestand und dem Spulentyp Standard. Bei älteren Installationen mit einem gemeinsamen Passwort heißt das übernommene Konto **admin**.
 
-**Menü → Mein Konto** öffnet die persönlichen Anmeldedaten. Für eine Umbenennung den neuen Namen und das aktuelle Passwort eingeben und die beiden Felder für das neue Passwort leer lassen. Der Bestand bleibt erhalten. Anschließend auf allen Geräten neu anmelden.
+**Menü → Einstellungen → Darstellung & Konto → Mein Konto** öffnet die persönlichen Anmeldedaten. Für eine Umbenennung den neuen Namen und das aktuelle Passwort eingeben und die beiden Felder für das neue Passwort leer lassen. Der Bestand bleibt erhalten. Anschließend auf allen Geräten neu anmelden.
 
 Jedes Konto verwaltet eigene Spulen, NFC-Tags, Fotos, Spulentypen, Papierkorb, Buchungen und Geräte. Auch AMS, Waagenabgleich und Benachrichtigungen sind getrennt. Dieselbe Tag-ID kann in verschiedenen Konten vorkommen. Ein bestimmter Drucker kann jeweils einem Konto zugeordnet sein. Beim Wechsel eine Waage zuerst entkoppeln und den bisherigen lokalen Bestand auf der Waage sichern und entfernen, damit er beim Koppeln nicht erneut importiert wird.
 
-Unter **Menü → Administrationseinstellungen** können Administratoren Konten anlegen, deaktivieren, Rollen ändern und das Anmeldeprotokoll lesen. Anmeldedaten bestehender Konten kann nur die jeweilige Person ändern. Konten mit Geräten oder Spulen lassen sich deaktivieren. Die Trennung gilt innerhalb der Anwendung. Wer direkt auf die Serverdateien zugreifen kann, kann die gemeinsame Datenbank lesen.
+Unter **Menü → Einstellungen → Daten & Verwaltung → Administrationseinstellungen** können Administratoren Konten anlegen, deaktivieren, Rollen ändern und das Anmeldeprotokoll lesen. Anmeldedaten bestehender Konten kann nur die jeweilige Person ändern. Konten mit Geräten oder Spulen lassen sich deaktivieren. Die Trennung gilt innerhalb der Anwendung. Wer direkt auf die Serverdateien zugreifen kann, kann die gemeinsame Datenbank lesen.
 
 Ein Sitzungscookie pro Browser bleibt bis 30 Tage nach dem letzten Besuch gültig, auch über Serverneustarts hinweg. Auf gemeinsam genutzten Rechnern abmelden. Für verschlüsselte Übertragung HTTPS verwenden. Der Browser erhält bei HTTPS ein Secure-Cookie.
 
@@ -86,13 +103,17 @@ Der Verlauf beginnt mit Version 1.23.0. Spulenwerk speichert die Meldungen, die 
 
 ### Android-Benachrichtigungen
 
+**HMS-Regeln ab Spulenwerk 1.24.0.** Unter Menü → Einstellungen → Daten & Verwaltung → Administrationseinstellungen → HMS-Benachrichtigungen → Regeln verwalten kannst du pro Code eine Kurzbeschreibung hinterlegen und „Normal“ oder „Stumm“ wählen. Gib den Code zum Beispiel als 05000500-00010031 ein oder übernimm einen bekannten Code. Die Regel gilt für alle Konten. Drucker und persönliche Verläufe bleiben getrennt. Ab Spulenwerk 1.26.1 erscheinen „Stumm“-Einträge ausschließlich in der Glocke unter **Stumme HMS**. Der Server sendet sie nicht an den Android-Benachrichtigungsdienst, auch wenn eine ältere App stumme Hinweise explizit anfragt. Sie können damit keine neuen Handy- oder gespiegelten Uhrbenachrichtigungen auslösen. Stumme Meldungen zählen nicht zum wichtigen Glockenzähler; der Verlauf bleibt aufrufbar. Die vorhandene Android-App 1.4.0 muss dafür nicht neu installiert werden. Die Beschreibung in der Glocke gilt auch für vorhandene Meldungen, auf dem Handy gilt die Regel für neue Vorfälle. Eine vollständige Ausblendung am einzelnen Drucker hat Vorrang.
+
+**Glocke → Alle löschen.** Nach Bestätigung werden alle bisherigen Einträge des eigenen Kontos einschließlich der älteren Seiten entfernt. Später eingegangene Meldungen und offene Prüffälle bleiben erhalten. Die Aktion ändert den Verlauf in Spulenwerk und entfernt keine bereits zugestellten Android-Meldungen aus der Statusleiste.
+
 **Android 1.3.1.** Die App prüft beim Öffnen, bei der Rückkehr in den Vordergrund und bei einem Netzwechsel den Server über `/health`. Dieser Pfad muss auch über einen vorgeschalteten Proxy erreichbar sein. Bei ausbleibender Antwort erscheint nach etwa fünf Sekunden die Offline-Seite. Während die App sichtbar ist, versucht sie es nach 15 Sekunden wieder. Funktioniert der Zugriff über Mobilfunk oder VPN, bleibt die Ansicht nutzbar.
 
 **Seite neu laden.** Am oberen Seitenrand nach unten ziehen und bei „Loslassen zum Neuladen“ loslassen. Die gesamte Seite wird neu geladen. Nicht gespeicherte Eingaben können verloren gehen. Bei fehlgeschlagenem Verbindungsaufbau erscheint eine gebrochene Filamentrolle. Über „Erneut versuchen“ lässt sich die Verbindung neu aufbauen. Unter „Servereinstellungen“ kannst du die Adresse ändern.
 
-Nach der Anmeldung unter **Menü → Einstellungen → Android-App herunterladen** die signierte APK 1.3.1 installieren. In der App anmelden, **⋮ → Benachrichtigungen einschalten** wählen und die [Android-Berechtigung](https://developer.android.com/develop/ui/views/notifications/notification-permission) erlauben. Die dauerhafte Statusmeldung zeigt den Verbindungszustand. Die App hält eine Anfrage an Spulenwerk offen. Der Server meldet Änderungen direkt über diese Verbindung. Dafür ist kein externer Push-Dienst eingerichtet.
+Nach der Anmeldung unter **Menü → App herunterladen** die signierte APK 1.4.0 installieren. In der App anmelden, **⋮ → Benachrichtigungen einschalten** wählen und die [Android-Berechtigung](https://developer.android.com/develop/ui/views/notifications/notification-permission) erlauben. Die dauerhafte Statusmeldung zeigt den Verbindungszustand. Die App hält eine Anfrage an Spulenwerk offen. Der Server meldet Änderungen direkt über diese Verbindung. Dafür ist kein externer Push-Dienst eingerichtet.
 
-**HMS 05000500-00010031.** Seit 1.23.3 fasst Spulenwerk diesen möglichen Studio-Kompatibilitätshinweis pro Drucker zusammen, bis zwei HMS-Listen ohne den Code mindestens 24 Stunden auseinanderliegen und der Code dazwischen nicht auftritt. Unter Einstellungen → Geräte kannst du am jeweiligen Drucker nur diesen Code stummschalten oder wieder melden lassen. Das gilt für Glocke und Android. Bestehende Einträge lassen sich über den Papierkorb entfernen. Die MQTT-Daten bleiben unverändert.
+**HMS 05000500-00010031.** Seit 1.23.3 fasst Spulenwerk diesen möglichen Studio-Kompatibilitätshinweis pro Drucker zusammen, bis zwei HMS-Listen ohne den Code mindestens 24 Stunden auseinanderliegen und der Code dazwischen nicht auftritt. Unter Einstellungen → Geräte & Diagnose → Geräte kannst du am jeweiligen Drucker nur diesen Code stummschalten oder wieder melden lassen. Das gilt für Glocke und Android. Bestehende Einträge lassen sich über den Papierkorb entfernen. Die MQTT-Daten bleiben unverändert.
 
 **Andere HMS-Hinweise.** Ab Serverversion 1.23.2 erhält jeder aktive HMS-Code eines Druckers eine eigene Meldung. Auftragswechsel, andere Druckerfehler, fehlende HMS-Daten und erneute Verbindungsversuche lösen keine Wiederholung aus. Ein Code gilt als behoben, wenn er in zwei ausdrücklich gemeldeten HMS-Listen mit mindestens zwei Minuten Abstand fehlt und dazwischen nicht wieder auftritt. Andere Codes meldet der Server sofort. Android 1.2.2 merkt sich bereits angezeigte HMS-Hinweise auch bei einem Neustart des Benachrichtigungsdienstes.
 
@@ -202,7 +223,7 @@ Installiere Python 3.13 mit TLS-PSK-Unterstützung. Lade das Repository über **
 Spulenwerk 1.21.0 unterstützt das ESP32-S3-AMS-Terminal mit PN532. Jedes Konto hat eine eigene Terminalliste. Vor dem Update das Datenverzeichnis einschließlich `bestand.sqlite` und `printer.key` sichern. Die vorhandenen Terminalschlüssel der Variante 1.20.4-ams.1 werden beim Start übernommen. In Docker im bisherigen Compose-Projekt mit demselben Volume `docker compose up -d --build` ausführen.
 
 1. Terminal und Server im selben lokalen IPv4-Netz verbinden. Der Gerätedienst benötigt `SCALES=1` auch ohne Waage. Die Firmware nutzt UDP 42100 zum Server, TCP 443 zum Terminal beim Koppeln und TCP 8443 zum Server für die anschließenden Anfragen.
-2. Im gewünschten Konto **Einstellungen → Geräte → AMS-Terminals → Terminal koppeln** wählen. Am Gerät **Koppeln** antippen. Die Suche läuft bis zu fünf Minuten.
+2. Im gewünschten Konto **Einstellungen → Geräte & Diagnose → Geräte → AMS-Terminals → Terminal koppeln** wählen. Am Gerät **Koppeln** antippen. Die Suche läuft bis zu fünf Minuten.
 3. Den vollständigen Fingerabdruck mit dem Display vergleichen. Bei Übereinstimmung die achtstellige PIN eingeben und **AMS-Terminal koppeln** bestätigen. Nach dem Neustart kann das Terminal unter **Geräte** umbenannt werden.
 4. Eine aktive Spule mit hinterlegter NFC-Kennung scannen. Drucker, AMS oder AMS HT und Fach wählen. Belegung kontrollieren und **Speichern** antippen. Die Änderung gilt für Spulenwerk. Der Drucker erhält keinen Schreibbefehl. Während eines Drucks bleibt die Zuordnung gesperrt.
 
@@ -232,7 +253,7 @@ Die Suche verwendet UDP 42100 am Server, die Kopplung TCP 443 an der Waage und d
 
 ## Smartphone und NFC
 
-Melde dich auf dem Android-Handy im Browser an und wähle **Menü → Einstellungen → Android-App herunterladen**. Öffne die App, trage über **⋮ → Servereinstellungen** die Serveradresse ein und halte einen Tag an das entsperrte Handy. Auf dem iPhone kannst du einen vorbereiteten Spulenwerk-Link auf einem NFC-Tag öffnen.
+Melde dich auf dem Android-Handy im Browser an und wähle **Menü → App herunterladen**. Öffne die App, trage über **⋮ → Servereinstellungen** die Serveradresse ein und halte einen Tag an das entsperrte Handy. Auf dem iPhone kannst du einen vorbereiteten Spulenwerk-Link auf einem NFC-Tag öffnen.
 
 ## Sichern und aktualisieren
 

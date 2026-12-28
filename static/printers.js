@@ -97,11 +97,12 @@ function devicesView(){
  '<article><small>ERSTEINRICHTUNG</small><h2>Deinen ersten Drucker verbinden</h2><p>Der Assistent sucht automatisch nach Bambu-Druckern im Heimnetz. Den LAN-Code brauchst du erst für die Statusverbindung.</p></article>'}`
 }
 async function refreshPrinters(){
- if(!$('#printers,#amsBoard,dialog[open] .rollDetail')||!printers.some(p=>p.monitor))return
+ if(!$('#printers,#amsBoard,#dashboardGrid,dialog[open] .rollDetail')||!printers.some(p=>p.monitor))return
  try{
   if(document.hidden)return
   liveReports=await api('printers/live')
   if($('#amsBoard'))paintAMS()
+  if($('#dashboardGrid'))paintDashboard()
   for(const p of printers.filter(p=>p.monitor)){
    const box=$('#live-'+p.id)
    if(box)updateLiveBox(box,telemetry(p))
@@ -109,13 +110,14 @@ async function refreshPrinters(){
  }catch{
   liveReports={}
   if($('#amsBoard'))paintAMS(true)
+  if($('#dashboardGrid'))paintDashboard(true)
   for(const box of document.querySelectorAll('[id^="live-"]'))updateLiveBox(box,'Aktualisierung fehlgeschlagen.')
  }finally{
   const slots=$('dialog[open] #rollSlots')
   const current=slots&&roll(slots.closest('.rollDetail').dataset.roll)
   if(current)slots.innerHTML=rollSlots(current)
   clearTimeout(printerTimer)
-  if($('#printers,#amsBoard,dialog[open] .rollDetail'))printerTimer=setTimeout(refreshPrinters,3000)
+  if($('#printers,#amsBoard,#dashboardGrid,dialog[open] .rollDetail'))printerTimer=setTimeout(refreshPrinters,3000)
  }
 }
 function slotLabel(key){

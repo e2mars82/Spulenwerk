@@ -69,9 +69,9 @@ def validate(data):
 def choices(db):
     row = db.execute("SELECT data FROM scale_catalog WHERE id=current_owner()").fetchone()
     extra = json.loads(row[0]) if row else {}
-    names = {"makers":{}, "materials":{}}
-    for maker,material in db.execute("SELECT maker,material FROM products WHERE owner=current_owner() ORDER BY id DESC"):
-        for key,value in (("makers",maker),("materials",material)):
+    names = {"makers":{}, "materials":{}, "shades":{}}
+    for maker,material,shade in db.execute("SELECT maker,material,shade FROM products WHERE owner=current_owner() ORDER BY id DESC"):
+        for key,value in (("makers",maker),("materials",material),("shades",shade)):
             if value and value.strip():
                 names[key].setdefault(value.strip().casefold(),value.strip())
     for key in names:
