@@ -1,6 +1,6 @@
 # Spulenwerk
 
-**Lokale Filamentverwaltung für den 3D-Druck · Version 1.26.1**
+**Lokale Filamentverwaltung für den 3D-Druck · Version 1.27.0 Alpha**
 
 Wische im **Bestand** nach links zu **AMS** und weiter zum **Dashboard**; nach rechts geht es zurück. Bei geöffneten Menüs und Dialogen bleibt der Reiter aktiv. In beiden Ansichten kannst du im Materialfilter mehrere Materialien gleichzeitig ankreuzen.
 
@@ -18,11 +18,11 @@ Beim Anlegen einer Rolle ist die **Originalfüllung mit 1.000 g** vorbelegt und 
 
 **NFC-Zuordnung und Filter:** Bestand → Filter → NFC-Status trennt Rollen mit und ohne Tag; Rollen ohne Tag tragen das orangefarbene Diagonalband „Ohne NFC“. Öffne eine vorhandene Rolle über **Bearbeiten** und tippe bei leerer NFC-Kennung auf **NFC-Tag zuweisen**. Halte den Tag ans Android-Handy, prüfe die angezeigte Kennung und bestätige mit **Speichern**. Dabei wird keine neue Rolle angelegt. Eine bereits vergebene Kennung kann nicht doppelt zugeordnet werden. Manuelle Eingabe bleibt möglich; direkter Browser-Scan erfordert Web NFC und vertrauenswürdiges HTTPS.
 
-[Aktuelle Filamentverwaltung.zip herunterladen](https://github.com/e2mars82/Spulenwerk/releases/latest/download/Filamentverwaltung.zip) · [Alle Versionen](https://github.com/e2mars82/Spulenwerk/releases)
+[Stabile Filamentverwaltung.zip herunterladen](https://github.com/e2mars82/Spulenwerk/releases/latest/download/Filamentverwaltung.zip) · [Alpha 1.27.0](https://github.com/e2mars82/Spulenwerk/releases/tag/v1.27.0) · [Alle Versionen](https://github.com/e2mars82/Spulenwerk/releases)
 
 ## Einblicke in Spulenwerk
 
-Aktuelle Oberfläche von Spulenwerk **1.26.1**. Die folgenden Screenshots zeigen die echte Weboberfläche mit ausschließlich fiktiven Beispielspulen, simulierten Druckern und Beispielvorschauen. Keine persönlichen Daten. Das helle und dunkle Design sind umschaltbar.
+Oberfläche von Spulenwerk **1.26.1** als Orientierung. Die folgenden Screenshots zeigen die echte Weboberfläche mit ausschließlich fiktiven Beispielspulen, simulierten Druckern und Beispielvorschauen. Keine persönlichen Daten. Das helle und dunkle Design sind umschaltbar.
 
 ### Weboberfläche
 
@@ -218,7 +218,17 @@ Installiere Python 3.13 mit TLS-PSK-Unterstützung. Lade das Repository über **
 | [Start-Spulenwerk-HTTPS.bat](Start-Spulenwerk-HTTPS.bat) | Smartphone im WLAN mit lokalem Zertifikat. Beachte die Zertifikatsanleitung im [Handbuch](HANDBUCH.md). |
 | [Start-Spulenwerk-Handy.bat](Start-Spulenwerk-Handy.bat) | WLAN-Zugriff über die angezeigte Adresse. Ohne Zertifikat werden auch Anmeldedaten unverschlüsselt übertragen. |
 
-## AMS-Terminal koppeln
+## Waage und integriertes AMS-Terminal koppeln
+
+Ab Spulenwerk 1.27.0 und Waagenfirmware 7.2 genügt ein gemeinsamer Zugang. Vor dem Serverupdate das Datenverzeichnis einschließlich bestand.sqlite und printer.key sichern. Das bisherige Datenvolume weiterverwenden. Der Geräteservice muss eingeschaltet sein (SCALES=1).
+
+1. Bei SD-Karten-Betrieb eine lesbare microSD-Karte einsetzen (ab Waagenfirmware 7.3 ist Serverbetrieb ohne SD möglich), die Plattform leeren und auf dem Waagendisplay **Spulenwerk → Koppeln und neu starten** wählen. Alternativ das Pairing in der WebUI der Waage starten.
+2. Im selben lokalen Netz in Spulenwerk **Geräte → Filamentwaagen → Pairing starten** wählen. Innerhalb von fünf Minuten den Fingerabdruck bei **Waage + AMS** mit dem Display vergleichen. Nur bei Übereinstimmung die achtstellige PIN eingeben und den Vorrang für den Erstabgleich festlegen.
+3. **Waage + AMS koppeln und synchronisieren** bestätigen. Nach dem Neustart den Erstimport abwarten. Die Waage erscheint mit derselben Geräte-ID auch unter **AMS-Terminals**. Auf dem Touchscreen **AMS-Terminal** öffnen und das Fach wählen.
+
+Bereits gekoppelte Waagen behalten ihren Schlüssel. Nach dem Firmwareupdate unter **Geräte → Filamentwaagen** einmal **AMS aktivieren** wählen. Das erneute Pairing entfällt. Alte separate AMS-Zugänge lassen sich anschließend unter AMS-Terminals entfernen. **AMS deaktivieren** sperrt nur die Fachverwaltung. **Zugriff entziehen** bei der Waage sperrt beide Funktionen des gemeinsamen Zugangs. Eigenständige Terminals werden weiterhin separat gekoppelt.
+
+## Eigenständiges AMS-Terminal koppeln
 
 Spulenwerk 1.21.0 unterstützt das ESP32-S3-AMS-Terminal mit PN532. Jedes Konto hat eine eigene Terminalliste. Vor dem Update das Datenverzeichnis einschließlich `bestand.sqlite` und `printer.key` sichern. Die vorhandenen Terminalschlüssel der Variante 1.20.4-ams.1 werden beim Start übernommen. In Docker im bisherigen Compose-Projekt mit demselben Volume `docker compose up -d --build` ausführen.
 

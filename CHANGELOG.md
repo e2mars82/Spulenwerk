@@ -1,5 +1,11 @@
 # Versionsverlauf von Spulenwerk
 
+## 1.27.0
+
+- Ab Waagenfirmware 7.2 koppelt „Waage + AMS“ beide Funktionen mit einer PIN und einem Geräteschlüssel.
+- Bereits gekoppelte Waagen lassen sich separat für AMS freischalten. Die automatische Datenbankmigration belässt vorhandene Berechtigungen unverändert.
+- Das Entfernen der gemeinsamen Kopplung beendet auch den AMS-Zugriff. Standalone-Terminals behalten ihre eigenen Zugänge.
+
 ## 1.26.1
 
 - Papierkorb steht im Hauptmenü zwischen App herunterladen und Abmelden, mit Trennlinien oben und unten.

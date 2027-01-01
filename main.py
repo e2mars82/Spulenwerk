@@ -34,7 +34,7 @@ import re
 import scales
 import scale_store
 
-VERSION = "1.26.1"
+VERSION = "1.27.0"
 
 DB = Path(os.getenv("DATA_DIR", "data")) / "bestand.sqlite"
 MIGRATIONS = ["""
@@ -260,6 +260,7 @@ MIGRATIONS.append("ALTER TABLE printers ADD COLUMN mute_studio INTEGER NOT NULL 
 MIGRATIONS.append("""CREATE TABLE hms_rules(
  code TEXT PRIMARY KEY, silent INTEGER NOT NULL, comment TEXT NOT NULL
 );""")
+MIGRATIONS.append("ALTER TABLE scales ADD COLUMN ams_enabled INTEGER NOT NULL DEFAULT 0 CHECK(ams_enabled IN (0,1));")
 FINISH_NOTICE_SECONDS=12*60*60
 account_id=ContextVar("account_id",default=1)
 SESSION_SECONDS=30*24*3600
@@ -1765,7 +1766,26 @@ def terminal_revoke(terminal:str):
 app.get("/api/scales/{device}/control")(link.controls.details)
 app.post("/api/scales/{device}/control")(link.controls.submit)
 app.put("/api/scales/{device}/label")(link.controls.label)
-app.delete("/api/scales/{device}")(link.revoke)
+class ScaleAms(BaseModel):
+    enabled: bool = Field(strict=True)
+
+
+@app.put("/api/scales/{device}/ams")
+def scale_ams(device:str,data:ScaleAms):
+    with database(True) as db:
+        if not db.execute("UPDATE scales SET ams_enabled=? WHERE device=? AND owner=current_owner()",
+                          (int(data.enabled),device)).rowcount:
+            raise HTTPException(404,"Waage nicht gefunden.")
+    return True
+
+
+@app.delete("/api/scales/{device}")
+def remove_scale(device:str):
+    with database(True) as db:
+        if not db.execute("DELETE FROM scales WHERE device=? AND owner=current_owner()",(device,)).rowcount:
+            raise HTTPException(404,"Waage nicht gefunden.")
+    link.controls.forget(device)
+    return True
 
 
 def get_printer(db, pid):
@@ -1932,9 +1952,18 @@ def backup():
                     headers={"Content-Disposition":"attachment; filename=bestand.sqlite"})
 
 # Separate device routes. Authentication is the identity from the PSK handshake.
+def terminal_owner(db,device):
+    # The TLS identity selects exactly one credential. Recheck access in the
+    # transaction that reads or changes a slot, including account disablement.
+    table=scales.device_table(device)
+    permission=" AND s.ams_enabled=1" if table=="scales" else ""
+    return db.execute(f"""SELECT s.owner FROM {table} s JOIN account a ON a.id=s.owner
+                          WHERE s.device=? AND a.enabled=1{permission}""",(device,)).fetchone()
+
+
 def check_terminal(db,device):
-    if not db.execute("""SELECT 1 FROM terminals s JOIN account a ON a.id=s.owner
-                         WHERE s.device=? AND a.enabled=1 AND s.owner=current_owner()""",(device,)).fetchone():
+    owner=terminal_owner(db,device)
+    if not owner or owner[0]!=account_id.get():
         raise HTTPException(403,"Kopplung ungültig.")
 
 
@@ -1999,10 +2028,10 @@ def terminal_printer(p,live,stock):
 
 
 def terminal_request(device,path,data):
-    if not device.startswith("ams-") or not isinstance(data,dict):
+    if not device.startswith(("ams-","waage-")) or not isinstance(data,dict):
         raise HTTPException(403)
     with database() as db:
-        row=db.execute("SELECT owner FROM terminals WHERE device=?",(device,)).fetchone()
+        row=terminal_owner(db,device)
         if not row:
             raise HTTPException(403)
     token=account_id.set(row[0])

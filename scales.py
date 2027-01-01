@@ -93,7 +93,7 @@ class DeviceHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             length = int(self.headers.get("Content-Length","0"))
-            if self.device.startswith("ams-"):
+            if self.device.startswith("ams-") or self.path.startswith("/v1/ams/"):
                 if self.command!="PUT" or self.path not in ("/v1/ams/lookup","/v1/ams/slot") or not 0<length<=1024:
                     status,tag,body=403,None,b""
                 else:
@@ -234,22 +234,24 @@ class Link:
                     data,(ip,_) = udp.recvfrom(128)
                 except socket.timeout:
                     continue
-                match = re.fullmatch(rb"SPULENWERK/1 ([0-9A-F]{64})( AMS)?",data)
+                match = re.fullmatch(rb"SPULENWERK/1 ([0-9A-F]{64})( AMS| SCALE_AMS)?",data)
                 if match and private(ip):
                     with self.lock:
-                        if deadline==self.until and bool(match[2])==self.pair_ams and len(self.seen)<32:
-                            self.seen[match[1].decode()] = ip,time.monotonic(),bool(match[2])
+                        if deadline==self.until and (match[2]==b" AMS")==self.pair_ams and len(self.seen)<32:
+                            self.seen[match[1].decode()] = ip,time.monotonic(),self.pair_ams,match[2]==b" SCALE_AMS"
 
     def status(self,owner=1,ams=False):
         if ams:
             with self.database() as db:
                 devices=[dict(r) for r in db.execute("SELECT device,label,last_seen,last_status FROM terminals WHERE owner=? ORDER BY label,device",(owner,))]
+                devices.extend(dict(r,integrated=True) for r in db.execute(
+                    "SELECT device,label,last_seen,last_status FROM scales WHERE owner=? AND ams_enabled=1 ORDER BY label,device",(owner,)))
             return self.pair_status(owner,ams,devices,None)
         return self.scale_status(owner)
 
     def scale_status(self,owner):
         with self.database() as db:
-            devices = [dict(r) for r in db.execute("SELECT device,label,imported,last_seen,last_status,priority FROM scales WHERE owner=?",(owner,))]
+            devices = [dict(r) for r in db.execute("SELECT device,label,imported,last_seen,last_status,priority,ams_enabled FROM scales WHERE owner=?",(owner,))]
             try:
                 raw, _ = snapshot(db, enforce=False)
                 state = json.loads(raw)
@@ -263,12 +265,14 @@ class Link:
             now=time.monotonic()
             active=owner==self.pair_owner and ams==self.pair_ams
             return dict(devices=devices, enabled=bool(self.server), problem=self.problem, stats=stats, seconds=max(0,int(self.until-now)) if active else 0,
-                candidates=[dict(fingerprint=h,ip=v[0],ams=v[2]) for h,v in self.seen.items()
+                candidates=[dict(fingerprint=h,ip=v[0],ams=v[2],integrated=len(v)>3 and v[3]) for h,v in self.seen.items()
                             if active and now<self.until and now-v[1]<10])
 
     def approve(self,data:Approval,owner=1,ams=False):
         with self.lock:
-            ip,stamp,found_ams = self.seen.get(data.fingerprint,("",0,False))
+            candidate=self.seen.get(data.fingerprint,("",0,False))
+            ip,stamp,found_ams=candidate[:3]
+            integrated=len(candidate)>3 and candidate[3]
             now = time.monotonic()
             if self.pair_ams!=ams or found_ams!=ams or self.pair_owner!=owner or now>=self.until or not ip or now-stamp>10:
                 raise HTTPException(409,"Pairing abgelaufen. Beide Seiten neu starten.")
@@ -283,8 +287,8 @@ class Link:
                 if ams:
                     db.execute("INSERT INTO terminals(device,secret,owner) VALUES(?,?,?)",(device,secret,owner))
                 else:
-                    db.execute("INSERT INTO scales(device,secret,priority,owner) VALUES(?,?,?,?)",
-                               (device,secret,data.priority,owner))
+                    db.execute("INSERT INTO scales(device,secret,priority,owner,ams_enabled) VALUES(?,?,?,?,?)",
+                               (device,secret,data.priority,owner,int(integrated)))
             try:
                 deliver(ip,data.fingerprint,data.pin,device,key)
             except (OSError,ValueError,http.client.HTTPException):

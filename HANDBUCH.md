@@ -1,6 +1,16 @@
 # Spulenwerk – lokale Filamentverwaltung
 
-## AMS-Terminal koppeln
+## Waage und integriertes AMS-Terminal koppeln
+
+Ab Spulenwerk 1.27.0 und Waagenfirmware 7.2 genügt ein gemeinsamer Zugang. Vor dem Serverupdate das Datenverzeichnis einschließlich bestand.sqlite und printer.key sichern. Das bisherige Datenvolume weiterverwenden. Der Geräteservice muss eingeschaltet sein (SCALES=1).
+
+1. Bei SD-Karten-Betrieb eine lesbare microSD-Karte einsetzen (ab Waagenfirmware 7.3 ist Serverbetrieb ohne SD möglich), die Plattform leeren und auf dem Waagendisplay **Spulenwerk → Koppeln und neu starten** wählen. Alternativ das Pairing in der WebUI der Waage starten.
+2. Im selben lokalen Netz in Spulenwerk **Geräte → Filamentwaagen → Pairing starten** wählen. Innerhalb von fünf Minuten den Fingerabdruck bei **Waage + AMS** mit dem Display vergleichen. Nur bei Übereinstimmung die achtstellige PIN eingeben und den Vorrang für den Erstabgleich festlegen.
+3. **Waage + AMS koppeln und synchronisieren** bestätigen. Nach dem Neustart den Erstimport abwarten. Die Waage erscheint mit derselben Geräte-ID auch unter **AMS-Terminals**. Auf dem Touchscreen **AMS-Terminal** öffnen und das Fach wählen.
+
+Bereits gekoppelte Waagen behalten ihren Schlüssel. Nach dem Firmwareupdate unter **Geräte → Filamentwaagen** einmal **AMS aktivieren** wählen. Das erneute Pairing entfällt. Alte separate AMS-Zugänge lassen sich anschließend unter AMS-Terminals entfernen. **AMS deaktivieren** sperrt nur die Fachverwaltung. **Zugriff entziehen** bei der Waage sperrt beide Funktionen des gemeinsamen Zugangs. Eigenständige Terminals werden weiterhin separat gekoppelt.
+
+## Eigenständiges AMS-Terminal koppeln
 
 Spulenwerk 1.21.0 unterstützt das ESP32-S3-AMS-Terminal mit PN532. Jedes Konto hat eine eigene Terminalliste. Vor dem Update das Datenverzeichnis einschließlich `bestand.sqlite` und `printer.key` sichern. Die vorhandenen Terminalschlüssel der Variante 1.20.4-ams.1 werden beim Start übernommen. In Docker im bisherigen Compose-Projekt mit demselben Volume `docker compose up -d --build` ausführen.
 
